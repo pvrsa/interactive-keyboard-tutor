@@ -34,6 +34,10 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/KeyboardHelper"
 chmod +x "$MACOS_DIR/KeyboardHelper"
 
+if [[ -f "$ROOT_DIR/Resources/AppIcon.icns" ]]; then
+  cp "$ROOT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
+
 cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -45,6 +49,8 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <string>KeyboardHelper</string>
     <key>CFBundleExecutable</key>
     <string>KeyboardHelper</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.keyboardhelper.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
