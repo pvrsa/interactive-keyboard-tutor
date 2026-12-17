@@ -316,26 +316,52 @@ public struct KeyboardDiagram: Codable, Sendable, Hashable {
     }
 }
 
+/// Visual staff-notation example embedded inside a theory section.
+public struct StaffDiagramItem: Identifiable, Codable, Sendable, Hashable {
+    public let id: String
+    public let label: String
+    public let caption: String?
+    public let prompt: StaffPrompt
+
+    public init(
+        id: String,
+        label: String,
+        caption: String? = nil,
+        prompt: StaffPrompt
+    ) {
+        self.id = id
+        self.label = label
+        self.caption = caption
+        self.prompt = prompt
+    }
+}
+
 /// Educational theory explanation section within a `Lesson`.
 public struct TheorySection: Identifiable, Codable, Sendable, Hashable {
     public let id: String
     public let title: String
     public let body: String
     public let tip: String?
+    public let keyTakeaways: [String]
     public let diagram: KeyboardDiagram?
+    public let staffDiagrams: [StaffDiagramItem]
 
     public init(
         id: String = UUID().uuidString,
         title: String,
         body: String,
         tip: String? = nil,
-        diagram: KeyboardDiagram? = nil
+        keyTakeaways: [String] = [],
+        diagram: KeyboardDiagram? = nil,
+        staffDiagrams: [StaffDiagramItem] = []
     ) {
         self.id = id
         self.title = title
         self.body = body
         self.tip = tip
+        self.keyTakeaways = keyTakeaways
         self.diagram = diagram
+        self.staffDiagrams = staffDiagrams
     }
 }
 

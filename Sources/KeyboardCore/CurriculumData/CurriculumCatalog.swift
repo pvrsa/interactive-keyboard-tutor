@@ -193,8 +193,12 @@ public enum CurriculumCatalog: Sendable {
                 theorySections: [
                     TheorySection(
                         id: "m1-l3-t1",
-                        title: "One Sharp: F#",
-                        body: "G Major uses the formula W-W-H-W-W-W-H, which raises F to F# on the 7th degree. Your right-hand finger 4 lands naturally on the black key F#.",
+                        title: "One Sharp: F# & The Circle of Fifths",
+                        body: "G Major uses the formula W-W-H-W-W-W-H, which raises F to F# on the 7th degree so E→F# is a whole step and F#→G is a half step. Because G is a fifth above C, it adds the first sharp in the Circle of Fifths (order of sharps: F-C-G-D-A-E-B).",
+                        keyTakeaways: [
+                            "Scale Formula: Whole – Whole – Half – Whole – Whole – Whole – Half.",
+                            "F# is played by RH finger 4 and LH finger 2; all crossings match C Major."
+                        ],
                         diagram: KeyboardDiagram(
                             highlightedMidiNotes: [67, 69, 71, 72, 74, 76, 78, 79],
                             labeledNotes: [67: "G", 78: "F# (4)", 79: "G"],
@@ -427,8 +431,12 @@ public enum CurriculumCatalog: Sendable {
                 theorySections: [
                     TheorySection(
                         id: "m2-l1-t1",
-                        title: "Tactile Triad Families",
-                        body: "Group triads by how they feel under fingers 1-3-5: All-White (C, F, G), Oreo White-Black-White (D, E, A), Reverse-Oreo Black-White-Black (Db, Eb, Ab), and Special Shapes (F# all-black, Bb, B).",
+                        title: "Tactile Triad Families & Semitone Formula",
+                        body: "Every Major Triad uses the exact same interval recipe: Root + 4 semitones (Major 3rd) + 3 semitones (Minor 3rd) = [0, 4, 7]. Grouping the 12 keys by physical keyboard geometry lets your hand recognize shapes instantly: All-White (C, F, G), Oreo White-Black-White (D, E, A), Reverse-Oreo Black-White-Black (Db, Eb, Ab), and Unique Shapes (Gb all-black, Bb B-W-W, B W-B-B).",
+                        keyTakeaways: [
+                            "Major Triad Formula = Root + 4 semitones + 3 semitones.",
+                            "Fingers 1–3–5 (RH) or 5–3–1 (LH) naturally outline root-position triads."
+                        ],
                         diagram: KeyboardDiagram(
                             highlightedMidiNotes: [62, 66, 69],
                             labeledNotes: [62: "D (W)", 66: "F# (B)", 69: "A (W)"],
@@ -571,8 +579,13 @@ public enum CurriculumCatalog: Sendable {
                 theorySections: [
                     TheorySection(
                         id: "m2-l4-t1",
-                        title: "The Diatonic Chord Recipe",
-                        body: "Stacking thirds inside any major scale always produces the same sequence of qualities: I (Major), ii (minor), iii (minor), IV (Major), V (Major), vi (minor), and vii° (diminished).",
+                        title: "The Diatonic Chord Recipe (Scale → Chords)",
+                        body: "Building a 3-note triad on every step of a Major Scale using only notes from that scale always yields the exact same Roman-numeral family: Uppercase = Major (I, IV, V), Lowercase = minor (ii, iii, vi), and ° = diminished (vii°). That's why knowing one key's scale immediately tells you every natural chord in songs written in that key!",
+                        keyTakeaways: [
+                            "Primary Major Chords in any key: I, IV, V (e.g., C, F, G).",
+                            "Relative Minor & Secondary Chords: ii, iii, vi (e.g., Dm, Em, Am).",
+                            "Leading-Tone Tension Chord: vii° (e.g., Bdim)."
+                        ],
                         diagram: KeyboardDiagram(
                             highlightedMidiNotes: [60, 64, 67, 62, 65, 69],
                             labeledNotes: [60: "I", 62: "ii"],
@@ -733,7 +746,12 @@ public enum CurriculumCatalog: Sendable {
                     TheorySection(
                         id: "m3-l1-t1",
                         title: "Same Notes, Different Lowest Note",
-                        body: "Moving the bottom note up an octave creates 1st inversion (3rd in the bass, e.g. C/E) and 2nd inversion (5th in the bass, e.g. C/G). Your lowest note determines the inversion.",
+                        body: "Rotating the bottom note up an octave creates 1st inversion (3rd in the bass, e.g. C/E = E-G-C) and 2nd inversion (5th in the bass, e.g. C/G = G-C-E). The chord is still C Major, but its lowest note defines the inversion and lets you connect chords without jumping.",
+                        keyTakeaways: [
+                            "Root Position: Root on bottom (1–3–5, fingers 1–3–5 RH).",
+                            "1st Inversion (C/E): 3rd on bottom (3–5–1, compact 1–2–5 RH).",
+                            "2nd Inversion (C/G): 5th on bottom (5–1–3, fingers 1–3–5 RH)."
+                        ],
                         diagram: KeyboardDiagram(
                             highlightedMidiNotes: [64, 67, 72],
                             labeledNotes: [64: "E (Bass)", 67: "G", 72: "C"],
@@ -1269,18 +1287,106 @@ public enum CurriculumCatalog: Sendable {
                 moduleId: "module-5",
                 index: 1,
                 title: "Treble Clef Landmarks",
-                summary: "Anchor your eyes on Treble G4, Middle C4, and Treble C5 instead of counting lines.",
+                summary: "Learn how the 5-line staff works and anchor your eyes on Middle C4, Treble G4, and Treble C5.",
                 theorySections: [
                     TheorySection(
                         id: "m5-l1-t1",
-                        title: "Three Treble Anchors",
-                        body: "The Treble G clef curls right around line 2 (G4). Below the staff sits ledger-line Middle C (C4), and space 3 holds Treble C (C5). Read every neighbor relative to these anchors.",
+                        title: "1. How the 5-Line Staff Works",
+                        body: "Sheet music is a pitch graph read left-to-right across time and bottom-to-top for pitch. A staff has 5 horizontal lines and 4 spaces between them. Every adjacent move from a line to the very next space (or space to line) is one alphabetical music step (A–B–C–D–E–F–G). When notes go above or below the 5 lines, short horizontal dashes called ledger lines extend the staff—like Middle C (C4) right below the Treble staff.",
+                        keyTakeaways: [
+                            "Bottom-to-top = low-to-high pitch on the keyboard (left-to-right).",
+                            "Moving Line → Space → Line → Space walks stepwise through consecutive white keys.",
+                            "Ledger lines are temporary extra lines for notes outside the 5-line grid (Middle C4 sits on one ledger line below Treble)."
+                        ],
+                        staffDiagrams: [
+                            StaffDiagramItem(
+                                id: "m5-l1-sd-c4",
+                                label: "Middle C (C4)",
+                                caption: "1 ledger line below staff",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .c, octave: 4)],
+                                    rhythmValue: .whole
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l1-sd-e4",
+                                label: "Line 1 (E4)",
+                                caption: "Bottom line of Treble",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .e, octave: 4)],
+                                    rhythmValue: .whole
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l1-sd-f4",
+                                label: "Space 1 (F4)",
+                                caption: "Bottom space (1 step above E4)",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .f, octave: 4)],
+                                    rhythmValue: .whole
+                                )
+                            )
+                        ]
+                    ),
+                    TheorySection(
+                        id: "m5-l1-t2",
+                        title: "2. The Treble (G) Clef & Your 3 Landmark Anchors",
+                        body: "The Treble Clef is actually an ornate letter 'G' whose inner spiral curls directly around Line 2—fixing Line 2 as G4 (the G above Middle C). Instead of slowly counting lines from the bottom every time, memorize 3 anchor notes: Middle C (C4) below, Treble G (G4) on Line 2, and Treble C (C5) in Space 3. For quick double-checks, the 4 Spaces spell F-A-C-E from bottom to top, and the 5 Lines are E-G-B-D-F ('Every Good Boy Does Fine').",
                         tip: "Scoring evaluates attack timing (NoteOn) against the beat; hold duration is not penalized.",
+                        keyTakeaways: [
+                            "Treble Clef = G Clef: Line 2 is always G4.",
+                            "3 Fast Landmarks: C4 (ledger below) • G4 (Line 2) • C5 (Space 3).",
+                            "Treble Spaces = F-A-C-E | Treble Lines = E-G-B-D-F."
+                        ],
                         diagram: KeyboardDiagram(
-                            highlightedMidiNotes: [60, 67, 72],
-                            labeledNotes: [60: "C4", 67: "G4 (Line 2)", 72: "C5 (Space 3)"],
+                            highlightedMidiNotes: [60, 64, 67, 72, 77],
+                            labeledNotes: [60: "C4", 64: "E4 (L1)", 67: "G4 (L2)", 72: "C5 (S3)", 77: "F5 (L5)"],
                             previewNotes: [60, 67, 72]
-                        )
+                        ),
+                        staffDiagrams: [
+                            StaffDiagramItem(
+                                id: "m5-l1-sd-g4",
+                                label: "G4 (Line 2)",
+                                caption: "Clef spiral wraps this line",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .g, octave: 4)],
+                                    rhythmValue: .whole
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l1-sd-c5",
+                                label: "C5 (Space 3)",
+                                caption: "High C landmark (F-A-C-E)",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .c, octave: 5)],
+                                    rhythmValue: .whole
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l1-sd-f5",
+                                label: "F5 (Line 5)",
+                                caption: "Top line of Treble",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .f, octave: 5)],
+                                    rhythmValue: .whole
+                                )
+                            )
+                        ]
+                    ),
+                    TheorySection(
+                        id: "m5-l1-t3",
+                        title: "3. Reading Neighbor Notes Without Counting",
+                        body: "Once you spot C4, G4, and C5 instantly, every other note is just one step away: D4 hangs immediately below Line 1 (E4), A4 sits in the space right above G4, and B4 sits on the middle line right below C5. Train your eye to see 'one step above G4 = A4' rather than reciting E-G-B-D-F every bar.",
+                        keyTakeaways: [
+                            "D4 = hangs under Line 1 | F4 = Space 1 just above E4.",
+                            "A4 = Space 2 just above G4 | B4 = Line 3 just below C5."
+                        ]
                     )
                 ],
                 exercises: [
@@ -1304,17 +1410,74 @@ public enum CurriculumCatalog: Sendable {
                 moduleId: "module-5",
                 index: 2,
                 title: "Bass Clef Landmarks",
-                summary: "Read Bass F3, Bass C3, and Middle C4 rapidly for left-hand fluency.",
+                summary: "Master the Bass (F) Clef for your left hand using F3, C3, and Middle C4.",
                 theorySections: [
                     TheorySection(
                         id: "m5-l2-t1",
-                        title: "Three Bass Anchors",
-                        body: "The Bass F clef's two dots straddle line 4 (F3). Space 2 holds Bass C (C3), and one ledger line above the staff is Middle C (C4).",
+                        title: "1. The Bass (F) Clef & Left-Hand Register",
+                        body: "Notes below Middle C live on the Bass Staff. The Bass Clef is an ornate letter 'F' whose two dots sit directly above and below Line 4—locking Line 4 as F3 (the F below Middle C). From F3, your three instant left-hand landmarks are: Bass C (C3) in Space 2, Bass F (F3) on Line 4, and Middle C (C4) sitting on one ledger line above the top of the Bass staff.",
+                        keyTakeaways: [
+                            "Bass Clef = F Clef: the two dots straddle Line 4 (F3).",
+                            "3 Fast Landmarks: C3 (Space 2) • F3 (Line 4) • C4 (ledger line above).",
+                            "Bass Lines (bottom to top): G-B-D-F-A ('Good Boys Do Fine Always').",
+                            "Bass Spaces (bottom to top): A-C-E-G ('All Cows Eat Grass')."
+                        ],
                         diagram: KeyboardDiagram(
-                            highlightedMidiNotes: [48, 53, 60],
-                            labeledNotes: [48: "C3 (Space 2)", 53: "F3 (Line 4)", 60: "C4"],
+                            highlightedMidiNotes: [43, 48, 53, 57, 60],
+                            labeledNotes: [43: "G2 (L1)", 48: "C3 (S2)", 53: "F3 (L4)", 57: "A3 (L5)", 60: "C4"],
                             previewNotes: [48, 53, 60]
-                        )
+                        ),
+                        staffDiagrams: [
+                            StaffDiagramItem(
+                                id: "m5-l2-sd-g2",
+                                label: "G2 (Line 1)",
+                                caption: "Bottom line of Bass",
+                                prompt: StaffPrompt(
+                                    clef: .bass,
+                                    bassPitches: [SpelledPitch(letter: .g, octave: 2)],
+                                    rhythmValue: .whole
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l2-sd-c3",
+                                label: "C3 (Space 2)",
+                                caption: "Bass C landmark",
+                                prompt: StaffPrompt(
+                                    clef: .bass,
+                                    bassPitches: [SpelledPitch(letter: .c, octave: 3)],
+                                    rhythmValue: .whole
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l2-sd-f3",
+                                label: "F3 (Line 4)",
+                                caption: "Between the two clef dots",
+                                prompt: StaffPrompt(
+                                    clef: .bass,
+                                    bassPitches: [SpelledPitch(letter: .f, octave: 3)],
+                                    rhythmValue: .whole
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l2-sd-c4",
+                                label: "Middle C (C4)",
+                                caption: "1 ledger line above Bass",
+                                prompt: StaffPrompt(
+                                    clef: .bass,
+                                    bassPitches: [SpelledPitch(letter: .c, octave: 4)],
+                                    rhythmValue: .whole
+                                )
+                            )
+                        ]
+                    ),
+                    TheorySection(
+                        id: "m5-l2-t2",
+                        title: "2. Why Bass Lines Look Shifted Down by One",
+                        body: "A common beginner trap is reading Bass Clef using Treble note names. Notice every line/space in Bass Clef is shifted one line higher visually for the same letter (e.g., Bass G2 is Line 1 while Treble G4 is Line 2; Bass F3 is Line 4 while Treble F4 is Space 1). Anchoring on F3 (the dots) and C3 (Space 2) prevents Treble-to-Bass confusion.",
+                        keyTakeaways: [
+                            "Middle C (C4) is the exact bridge: 1 ledger line below Treble = 1 ledger line above Bass.",
+                            "Never apply Treble 'FACE' to Bass Clef—use Bass 'A-C-E-G' for spaces."
+                        ]
                     )
                 ],
                 exercises: [
@@ -1338,17 +1501,74 @@ public enum CurriculumCatalog: Sendable {
                 moduleId: "module-5",
                 index: 3,
                 title: "Intervals on the Staff",
-                summary: "Spot 2nds, 3rds, 4ths, 5ths, and Octaves visually by line/space parity.",
+                summary: "Recognize 2nds, 3rds, 4ths, 5ths, and Octaves instantly by geometric line/space parity.",
                 theorySections: [
                     TheorySection(
                         id: "m5-l3-t1",
-                        title: "Odd vs Even Interval Shapes",
-                        body: "Odd intervals (3rd, 5th, 7th) sit line-to-line or space-to-space. Even intervals (2nd, 4th, 6th, Octave) always mix one line and one space!",
+                        title: "1. Sight-Reading by Shape: Odd vs. Even Parity",
+                        body: "Fluent sight-readers don't name every single note—they read the visual distance (interval) from one note to the next. Every odd-numbered interval (3rd, 5th, 7th) ALWAYS sits Line-to-Line or Space-to-Space. Every even-numbered interval (2nd, 4th, 6th, Octave) ALWAYS mixes one Line and one Space!",
+                        keyTakeaways: [
+                            "2nd (Step): adjacent Line + Space (noteheads touch diagonally when stacked).",
+                            "3rd (Skip): Line → next Line, or Space → next Space.",
+                            "5th (Chord Shell): Line → skip a line → Line (or Space → skip a space → Space).",
+                            "Octave (8ve): 1 Line + 1 Space, spanning 7 steps (same letter name)."
+                        ],
                         diagram: KeyboardDiagram(
-                            highlightedMidiNotes: [60, 64, 67],
-                            labeledNotes: [60: "Root", 64: "3rd", 67: "5th"],
+                            highlightedMidiNotes: [60, 62, 64, 65, 67, 72],
+                            labeledNotes: [60: "1", 62: "2nd", 64: "3rd", 65: "4th", 67: "5th", 72: "8ve"],
                             previewNotes: [60, 64]
-                        )
+                        ),
+                        staffDiagrams: [
+                            StaffDiagramItem(
+                                id: "m5-l3-sd-2nd",
+                                label: "2nd (C4–D4)",
+                                caption: "Adjacent step: offset side-by-side",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .c, octave: 4), SpelledPitch(letter: .d, octave: 4)],
+                                    rhythmValue: .half
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l3-sd-3rd",
+                                label: "3rd (C4–E4)",
+                                caption: "Odd: Line-to-Line (skip 0)",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .c, octave: 4), SpelledPitch(letter: .e, octave: 4)],
+                                    rhythmValue: .half
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l3-sd-5th",
+                                label: "5th (C4–G4)",
+                                caption: "Odd: Line-to-Line (skip 1 line)",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .c, octave: 4), SpelledPitch(letter: .g, octave: 4)],
+                                    rhythmValue: .half
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l3-sd-8ve",
+                                label: "Octave (C4–C5)",
+                                caption: "Even: Ledger Line + Space 3",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .c, octave: 4), SpelledPitch(letter: .c, octave: 5)],
+                                    rhythmValue: .half
+                                )
+                            )
+                        ]
+                    ),
+                    TheorySection(
+                        id: "m5-l3-t2",
+                        title: "2. How Interval Reading Unlocks Chords on Sight",
+                        body: "A root-position triad on the staff looks like a tidy snowman of three Lines (E–G–B) or three Spaces (F–A–C) stacked together! When the top note jumps a 4th instead of a 3rd, you instantly recognize a 1st or 2nd inversion without spelling every pitch individually.",
+                        keyTakeaways: [
+                            "3 stacked Lines or 3 stacked Spaces = Root-Position Triad.",
+                            "3rd on bottom + 4th on top = 1st Inversion; 4th on bottom + 3rd on top = 2nd Inversion."
+                        ]
                     )
                 ],
                 exercises: [
@@ -1384,18 +1604,130 @@ public enum CurriculumCatalog: Sendable {
                 moduleId: "module-5",
                 index: 4,
                 title: "Rhythm Values, Rests & Key Signatures",
-                summary: "Read whole, half, and quarter notes alongside rests and key signatures (F#, Bb).",
+                summary: "Decode whole, half, quarter, and eighth notes, rests, time signatures, and sharp/flat key signatures.",
                 theorySections: [
                     TheorySection(
                         id: "m5-l4-t1",
-                        title: "Key Signatures & Silent Rests",
-                        body: "A sharp or flat at the start of the staff applies to every octave of that note. When you see a Rest symbol, stay silent for its exact beat count!",
+                        title: "1. Note Values & The Rhythm Tree",
+                        body: "A note's vertical position tells you WHICH key to press; its shape tells you WHEN and HOW LONG to hold it. Each level splits cleanly in half: 1 Whole Note (4 beats, hollow oval with no stem) = 2 Half Notes (2 beats each, hollow oval + stem) = 4 Quarter Notes (1 beat each, filled oval + stem) = 8 Eighth Notes (1/2 beat each, filled + flag or beam).",
+                        keyTakeaways: [
+                            "Whole = 4 beats (hollow, no stem) | Half = 2 beats (hollow + stem).",
+                            "Quarter = 1 beat (solid + stem) | Eighth = 1/2 beat (solid + stem + flag).",
+                            "Time Signature top number = beats per bar; bottom number 4 = quarter note gets 1 beat."
+                        ],
+                        staffDiagrams: [
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-whole",
+                                label: "Whole (4 Beats)",
+                                caption: "Hollow oval, no stem",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .g, octave: 4)],
+                                    rhythmValue: .whole
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-half",
+                                label: "Half (2 Beats)",
+                                caption: "Hollow oval + stem",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .g, octave: 4)],
+                                    rhythmValue: .half
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-quarter",
+                                label: "Quarter (1 Beat)",
+                                caption: "Solid oval + stem",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .g, octave: 4)],
+                                    rhythmValue: .quarter
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-eighth",
+                                label: "Eighth (1/2 Beat)",
+                                caption: "Solid + stem + flag",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    treblePitches: [SpelledPitch(letter: .g, octave: 4)],
+                                    rhythmValue: .eighth
+                                )
+                            )
+                        ]
+                    ),
+                    TheorySection(
+                        id: "m5-l4-t2",
+                        title: "2. Rests & Silent Beats",
+                        body: "Music breathes through silence. Every note duration has a matching Rest symbol instructing you NOT to play for that duration: a Whole Rest hangs *down* from Line 4 (think 'heavy whole falls down'), a Half Rest sits *on top* of Line 3 (looks like a 'hat' = Half), a Quarter Rest is a lightning-bolt squiggle, and an Eighth Rest has a single flag dot.",
                         tip: "Scoring evaluates NoteOn attacks: playing a key during a rest counts as a mistake, while staying silent earns 100%.",
+                        staffDiagrams: [
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-wrest",
+                                label: "Whole Rest (4 Beats)",
+                                caption: "Hangs below Line 4",
+                                prompt: StaffPrompt(clef: .treble, rhythmValue: .whole, isRest: true)
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-hrest",
+                                label: "Half Rest (2 Beats)",
+                                caption: "Sits on Line 3 ('Hat')",
+                                prompt: StaffPrompt(clef: .treble, rhythmValue: .half, isRest: true)
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-qrest",
+                                label: "Quarter Rest (1 Beat)",
+                                caption: "1 beat of silence",
+                                prompt: StaffPrompt(clef: .treble, rhythmValue: .quarter, isRest: true)
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-erest",
+                                label: "Eighth Rest (1/2 Beat)",
+                                caption: "1/2 beat of silence",
+                                prompt: StaffPrompt(clef: .treble, rhythmValue: .eighth, isRest: true)
+                            )
+                        ]
+                    ),
+                    TheorySection(
+                        id: "m5-l4-t3",
+                        title: "3. Key Signatures & Accidentals (#, b, ♮)",
+                        body: "Rather than writing a sharp (#) or flat (b) in front of every F# in G Major or every Bb in F Major, a Key Signature places those sharps or flats once right next to the clef. That rule applies to EVERY octave of that note for the entire piece unless cancelled temporarily inside a measure by a natural sign (♮). Temporary accidentals inside a measure last only until the next barline.",
+                        keyTakeaways: [
+                            "Key of G Major = 1 Sharp (F# on top Line 5) → every F is played as F#.",
+                            "Key of F Major = 1 Flat (Bb on middle Line 3) → every B is played as Bb.",
+                            "Sharp (#) raises 1 semitone right; Flat (b) lowers 1 semitone left; Natural (♮) cancels."
+                        ],
                         diagram: KeyboardDiagram(
                             highlightedMidiNotes: [66, 70],
                             labeledNotes: [66: "F# (G Maj)", 70: "Bb (F Maj)"],
                             previewNotes: [67, 69, 71, 66, 67]
-                        )
+                        ),
+                        staffDiagrams: [
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-keysig-g",
+                                label: "G Major (1# = F#)",
+                                caption: "All F notes become F#",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    keySignature: .gMajor,
+                                    treblePitches: [SpelledPitch(letter: .f, accidental: .sharp, octave: 4)],
+                                    rhythmValue: .half
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l4-sd-keysig-f",
+                                label: "F Major (1b = Bb)",
+                                caption: "All B notes become Bb",
+                                prompt: StaffPrompt(
+                                    clef: .treble,
+                                    keySignature: .fMajor,
+                                    treblePitches: [SpelledPitch(letter: .b, accidental: .flat, octave: 4)],
+                                    rhythmValue: .half
+                                )
+                            )
+                        ]
                     )
                 ],
                 exercises: [
@@ -1434,19 +1766,59 @@ public enum CurriculumCatalog: Sendable {
                 moduleId: "module-5",
                 index: 5,
                 title: "Timed Sight-Reading Melodies & Grand Staff",
-                summary: "Read continuous melodies in treble and bass clefs and combine both hands on the Grand Staff.",
+                summary: "Unite Treble and Bass clefs on the Grand Staff and sight-read continuous phrases in time.",
                 theorySections: [
                     TheorySection(
                         id: "m5-l5-t1",
-                        title: "Reading Ahead on the Grand Staff",
-                        body: "Keep your eyes one beat ahead of your fingers. On the Grand Staff, read from the bottom bass note upward so your harmony always has a clear foundation.",
+                        title: "1. Anatomy of the Grand Staff",
+                        body: "Piano music joins a Treble Staff (typically Right Hand) above a Bass Staff (typically Left Hand) using a curly Brace and vertical barline on the left. Notes stacked vertically at the same horizontal position are played at the exact same beat—making both hands read like one vertical chord or counterpoint slice.",
+                        keyTakeaways: [
+                            "Curly Brace + Barline = play both staves simultaneously.",
+                            "Middle C (C4) sits in the open middle lane between Treble and Bass.",
+                            "Read every vertical stack from the bottom Bass note upward."
+                        ],
                         diagram: KeyboardDiagram(
                             highlightedMidiNotes: [48, 64],
                             labeledNotes: [48: "Bass C3", 64: "Treble E4"],
                             previewNotes: [48, 64],
                             previewStepDurationSeconds: 0.9,
                             playSimultaneously: true
-                        )
+                        ),
+                        staffDiagrams: [
+                            StaffDiagramItem(
+                                id: "m5-l5-sd-grand",
+                                label: "Grand Staff (C3 + E4)",
+                                caption: "Vertical alignment = strike together",
+                                prompt: StaffPrompt(
+                                    clef: .grand,
+                                    keySignature: .cMajor,
+                                    treblePitches: [SpelledPitch(letter: .e, octave: 4)],
+                                    bassPitches: [SpelledPitch(letter: .c, octave: 3)],
+                                    rhythmValue: .half
+                                )
+                            ),
+                            StaffDiagramItem(
+                                id: "m5-l5-sd-grand-g",
+                                label: "Grand Staff in G (G2 + B4)",
+                                caption: "Key signature applies to both clefs",
+                                prompt: StaffPrompt(
+                                    clef: .grand,
+                                    keySignature: .gMajor,
+                                    treblePitches: [SpelledPitch(letter: .b, octave: 4)],
+                                    bassPitches: [SpelledPitch(letter: .g, octave: 2)],
+                                    rhythmValue: .half
+                                )
+                            )
+                        ]
+                    ),
+                    TheorySection(
+                        id: "m5-l5-t2",
+                        title: "2. Three Habits of Strong Sight-Readers",
+                        body: "1) Scan the Key Signature and Time Signature before Beat 1 so sharps/flats never surprise you. 2) Keep your eyes one beat ahead of your fingers—never stare down at your hands. 3) Never stop for a missed note during Exam runs; staying locked to the metronome grid keeps the music alive.",
+                        keyTakeaways: [
+                            "Check Key + Meter first → Feel the pulse → Keep eyes 1 beat ahead.",
+                            "Trust tactile keyboard spacing (white/black key groups of 2 and 3) instead of looking down."
+                        ]
                     )
                 ],
                 exercises: [

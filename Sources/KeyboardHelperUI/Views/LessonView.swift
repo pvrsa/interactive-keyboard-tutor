@@ -182,6 +182,33 @@ public struct LessonView: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if !section.keyTakeaways.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Key Takeaways")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(section.keyTakeaways, id: \.self) { item in
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.teal)
+                                .padding(.top, 2)
+                            Text(item)
+                                .font(.callout)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.teal.opacity(0.08)))
+            }
+
+            if !section.staffDiagrams.isEmpty {
+                staffDiagramStrip(section.staffDiagrams)
+            }
+
             if let tip = section.tip {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "lightbulb.fill")
@@ -204,6 +231,39 @@ public struct LessonView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.18), lineWidth: 1))
+    }
+
+    private func staffDiagramStrip(_ items: [StaffDiagramItem]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Staff Notation Visual Guide")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(items) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.label)
+                                .font(.caption.bold())
+                                .foregroundStyle(.primary)
+
+                            StaffNotationView(prompt: item.prompt, accentColor: .primary)
+                                .frame(width: item.prompt.clef == .grand ? 210 : 165, height: item.prompt.clef == .grand ? 150 : 108)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.22), lineWidth: 1))
+
+                            if let caption = item.caption {
+                                Text(caption)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(width: item.prompt.clef == .grand ? 210 : 165, alignment: .leading)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func diagramCard(_ diagram: KeyboardDiagram) -> some View {
