@@ -208,6 +208,9 @@ public struct LessonView: View {
 
     private func diagramCard(_ diagram: KeyboardDiagram) -> some View {
         let range = miniKeyboardRange(for: diagram.highlightedMidiNotes)
+        let whiteKeyCount = range.filter { !PitchClass(midiNote: $0).isBlackKey }.count
+        let maxKeyWidth: CGFloat = 28
+        let idealWidth = CGFloat(max(1, whiteKeyCount)) * maxKeyWidth
         let targetSet = Set(diagram.highlightedMidiNotes)
         let rootSet: Set<Int> = diagram.highlightedMidiNotes.first.map { [$0] } ?? []
 
@@ -242,10 +245,12 @@ public struct LessonView: View {
                 noteLabels: diagram.labeledNotes,
                 preferFlats: appState.userProgress.settings.preferFlats,
                 isInteractive: true,
+                maxWhiteKeyWidth: maxKeyWidth,
                 onNoteOn: { appState.injectVirtualKeyDown($0) },
                 onNoteOff: { appState.injectVirtualKeyUp($0) }
             )
-            .frame(height: 92)
+            .frame(maxWidth: idealWidth)
+            .frame(height: 104)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25), lineWidth: 1))
         }

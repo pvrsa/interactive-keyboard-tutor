@@ -12,6 +12,7 @@ public struct PianoKeyboardView: View {
     public let noteLabels: [Int: String]
     public let preferFlats: Bool
     public let isInteractive: Bool
+    public let maxWhiteKeyWidth: CGFloat?
     public let onNoteOn: ((Int) -> Void)?
     public let onNoteOff: ((Int) -> Void)?
 
@@ -26,6 +27,7 @@ public struct PianoKeyboardView: View {
         noteLabels: [Int: String] = [:],
         preferFlats: Bool = false,
         isInteractive: Bool = true,
+        maxWhiteKeyWidth: CGFloat? = 40,
         onNoteOn: ((Int) -> Void)? = nil,
         onNoteOff: ((Int) -> Void)? = nil
     ) {
@@ -40,6 +42,7 @@ public struct PianoKeyboardView: View {
         self.noteLabels = merged
         self.preferFlats = preferFlats
         self.isInteractive = isInteractive
+        self.maxWhiteKeyWidth = maxWhiteKeyWidth
         self.onNoteOn = onNoteOn
         self.onNoteOff = onNoteOff
     }
@@ -52,6 +55,7 @@ public struct PianoKeyboardView: View {
         noteLabels: [Int: String] = [:],
         preferFlats: Bool = false,
         isInteractive: Bool = true,
+        maxWhiteKeyWidth: CGFloat? = 40,
         onNoteOn: ((Int) -> Void)? = nil,
         onNoteOff: ((Int) -> Void)? = nil
     ) {
@@ -62,13 +66,18 @@ public struct PianoKeyboardView: View {
         self.noteLabels = noteLabels
         self.preferFlats = preferFlats
         self.isInteractive = isInteractive
+        self.maxWhiteKeyWidth = maxWhiteKeyWidth
         self.onNoteOn = onNoteOn
         self.onNoteOff = onNoteOff
     }
 
     public var body: some View {
         GeometryReader { proxy in
-            let layout = PianoLayout(size: proxy.size, midiRange: midiRange)
+            let layout = PianoLayout(
+                size: proxy.size,
+                midiRange: midiRange,
+                maxWhiteKeyWidth: maxWhiteKeyWidth
+            )
 
             Canvas { context, size in
                 drawWhiteKeys(context: &context, layout: layout, size: size)
@@ -249,14 +258,17 @@ private struct PianoLayout {
     let whiteKeyWidth: CGFloat
     let blackKeyWidth: CGFloat
 
-    init(size: CGSize, midiRange: ClosedRange<Int>) {
+    init(size: CGSize, midiRange: ClosedRange<Int>, maxWhiteKeyWidth: CGFloat? = nil) {
         var whiteMidis: [Int] = []
         for midi in midiRange where !PitchClass(midiNote: midi).isBlackKey {
             whiteMidis.append(midi)
         }
 
         let whiteCount = max(1, whiteMidis.count)
-        let wWidth = size.width / CGFloat(whiteCount)
+        let rawWidth = size.width / CGFloat(whiteCount)
+        let wWidth = maxWhiteKeyWidth.map { min(rawWidth, $0) } ?? rawWidth
+        let totalWidth = wWidth * CGFloat(whiteCount)
+        let originX = max(0, (size.width - totalWidth) / 2.0)
         let bWidth = wWidth * 0.62
         let bHeight = size.height * 0.60
 
@@ -270,7 +282,7 @@ private struct PianoLayout {
         for (index, midi) in whiteMidis.enumerated() {
             whiteIndexByMidi[midi] = index
             let rect = CGRect(
-                x: CGFloat(index) * wWidth,
+                x: originX + CGFloat(index) * wWidth,
                 y: 0,
                 width: wWidth,
                 height: size.height
@@ -288,7 +300,7 @@ private struct PianoLayout {
             } else {
                 continue
             }
-            let x = CGFloat(leftWhiteIndex + 1) * wWidth - (bWidth / 2.0)
+            let x = originX + CGFloat(leftWhiteIndex + 1) * wWidth - (bWidth / 2.0)
             let rect = CGRect(x: x, y: 0, width: bWidth, height: bHeight)
             blacks.append(PianoKeyGeometry(midi: midi, rect: rect))
         }
