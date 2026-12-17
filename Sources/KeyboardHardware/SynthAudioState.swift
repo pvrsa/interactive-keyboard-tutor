@@ -346,12 +346,23 @@ public final class SynthAudioState: @unchecked Sendable {
                 mixR += clickSample
             }
 
-            // Soft tanh master limiter guarantees finite output strictly within [-1.0, 1.0].
-            let limitedL = mixL.isFinite ? tanh(mixL) : 0.0
-            let limitedR = mixR.isFinite ? tanh(mixR) : 0.0
-            outputLeft[frame] = Float(limitedL)
-            outputRight[frame] = Float(limitedR)
+            // Transparent soft-knee limiter: 100% linear (zero intermodulation distortion on chords)
+            // up to 0.82, then smoothly saturates strictly within [-1.0, 1.0].
+            outputLeft[frame] = Float(Self.softLimit(mixL))
+            outputRight[frame] = Float(Self.softLimit(mixR))
         }
+    }
+
+    private static func softLimit(_ x: Double) -> Double {
+        guard x.isFinite else { return 0.0 }
+        let absX = abs(x)
+        let threshold = 0.82
+        if absX <= threshold {
+            return x
+        }
+        let headroom = 1.0 - threshold
+        let compressed = threshold + headroom * tanh((absX - threshold) / headroom)
+        return x >= 0.0 ? compressed : -compressed
     }
 
     // MARK: - Voice Management (Render Thread)
@@ -475,13 +486,15 @@ public final class SynthAudioState: @unchecked Sendable {
             voices[i].phase3 += (3.0 * f0) * invSampleRate
             if voices[i].phase3 >= 1.0 { voices[i].phase3 -= floor(voices[i].phase3) }
 
-            let tineDecay = exp(-t * 18.0)
-            let fmMod = sin(twoPi * voices[i].phase3) * (0.45 * tineDecay * voices[i].velocityGain)
+            // Gentle key-tracking reduces upper-register FM/harmonic harshness on chords.
+            let brightnessScale = max(0.35, min(1.0, 1.15 - Double(voices[i].note - 48) / 48.0))
+            let tineDecay = exp(-t * 16.0)
+            let fmMod = sin(twoPi * voices[i].phase3) * (0.18 * brightnessScale * tineDecay * voices[i].velocityGain)
             let fundamental = sin(twoPi * voices[i].phase1 + fmMod)
-            let harmonic2 = 0.30 * exp(-t * 5.5) * sin(twoPi * voices[i].phase2)
-            let harmonic3 = 0.16 * exp(-t * 11.0) * sin(twoPi * voices[i].phase3)
+            let harmonic2 = (0.22 * brightnessScale) * exp(-t * 4.5) * sin(twoPi * voices[i].phase2)
+            let harmonic3 = (0.08 * brightnessScale) * exp(-t * 10.0) * sin(twoPi * voices[i].phase3)
 
-            let sample = (fundamental + harmonic2 + harmonic3) * 0.22 * voices[i].velocityGain * voices[i].envLevel
+            let sample = (fundamental + harmonic2 + harmonic3) * 0.14 * voices[i].velocityGain * voices[i].envLevel
             sum += sample
         }
 
