@@ -1,11 +1,12 @@
 import KeyboardCore
 import SwiftUI
 
-/// Application navigation sidebar featuring Free Play, Settings, and the 5-Module / 24-Lesson
-/// curriculum tree with parallel entry track badges, prerequisite lock states, per-exercise dots,
-/// and lesson pass badges.
+/// Application navigation sidebar featuring Free Play, Settings, and the 7-Module / 40-Lesson
+/// curriculum tree with collapsible modules, parallel entry track badges, prerequisite lock states,
+/// per-exercise dots, and lesson pass badges.
 public struct SidebarView: View {
     @Bindable var appState: AppState
+    @State private var expandedModuleIds: Set<String> = Set(CurriculumCatalog.modules.map(\.id))
 
     public init(appState: AppState) {
         self.appState = appState
@@ -44,7 +45,18 @@ public struct SidebarView: View {
     private func moduleSection(for module: Module) -> some View {
         let moduleUnlocked = CurriculumCatalog.isModuleUnlocked(module, progress: appState.userProgress)
 
-        DisclosureGroup(isExpanded: .constant(true)) {
+        DisclosureGroup(
+            isExpanded: Binding(
+                get: { expandedModuleIds.contains(module.id) },
+                set: { isOpen in
+                    if isOpen {
+                        expandedModuleIds.insert(module.id)
+                    } else {
+                        expandedModuleIds.remove(module.id)
+                    }
+                }
+            )
+        ) {
             ForEach(module.lessons) { lesson in
                 lessonRow(lesson, in: module, moduleUnlocked: moduleUnlocked)
             }

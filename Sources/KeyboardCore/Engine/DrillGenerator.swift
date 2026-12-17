@@ -51,6 +51,18 @@ public enum DrillGenerator: Sendable {
         case .twoHandComping:
             steps = generateTwoHandComping(spec: spec)
 
+        case .slashBassProgression:
+            steps = generateSlashBassProgression(spec: spec)
+
+        case .syncopatedComping:
+            steps = generateSyncopatedComping(spec: spec)
+
+        case .balladArpeggioComping:
+            steps = generateBalladArpeggioComping(spec: spec)
+
+        case .melodyOverChords, .songArrangement:
+            steps = generateSongMeasuresDrill(spec: spec)
+
         case .seventhChordsAndShells:
             steps = generateSeventhsAndShells(spec: spec)
 
@@ -370,10 +382,15 @@ public enum DrillGenerator: Sendable {
 
     private static func generateDiatonicTriads(spec: ExerciseSpec) -> [DrillStep] {
         let keyRoot = spec.scaleRoot ?? .c
-        let scale = Scale(root: keyRoot, type: .major)
+        let isMinor = spec.scaleType == .naturalMinor
+        let scale = Scale(root: keyRoot, type: isMinor ? .naturalMinor : .major)
         let scalePCs = scale.pitchClasses
-        let qualities: [ChordQuality] = [.major, .minor, .minor, .major, .major, .minor, .diminished]
-        let numerals = ["I", "ii", "iii", "IV", "V", "vi", "vii°"]
+        let qualities: [ChordQuality] = isMinor
+            ? [.minor, .diminished, .major, .minor, .minor, .major, .major]
+            : [.major, .minor, .minor, .major, .major, .minor, .diminished]
+        let numerals = isMinor
+            ? ["i", "ii°", "III", "iv", "v", "VI", "VII"]
+            : ["I", "ii", "iii", "IV", "V", "vi", "vii°"]
 
         var steps: [DrillStep] = []
         var beat = 0.0
@@ -392,8 +409,8 @@ public enum DrillGenerator: Sendable {
                         symbol: symbol,
                         octave: oct,
                         matchingMode: spec.matchingMode,
-                        preferFlats: scale.preferFlats,
-                        labelOverride: "\(numerals[idx]) (\(symbol.displayName(preferFlats: scale.preferFlats)))",
+                        preferFlats: spec.preferFlats || scale.preferFlats,
+                        labelOverride: "\(numerals[idx]) (\(symbol.displayName(preferFlats: spec.preferFlats || scale.preferFlats)))",
                         sublabel: "\(scale.displayName)"
                     )
                 )
@@ -572,6 +589,217 @@ public enum DrillGenerator: Sendable {
                     )
                 )
                 beat += 2.0
+            }
+        }
+        return steps
+    }
+
+    private static func generateSlashBassProgression(spec: ExerciseSpec) -> [DrillStep] {
+        let keyRoot = spec.scaleRoot ?? .c
+        let numerals = spec.progressionRomanNumerals.isEmpty
+            ? ["I", "V/7", "vi", "I/5", "IV", "I/3", "ii7", "V"]
+            : spec.progressionRomanNumerals
+        let preferFlats = spec.preferFlats || Scale(root: keyRoot, type: .major).preferFlats
+
+        var steps: [DrillStep] = []
+        var beat = 0.0
+        var prevMean = 64.0
+
+        for _ in 0..<max(1, spec.repetitions) {
+            for numeral in numerals {
+                let (root, quality, slashBass) = resolveRomanNumeralWithBass(numeral, inKey: keyRoot)
+                let bassPC = slashBass ?? root
+                let symbol = ChordSymbol(root: root, quality: quality, bass: slashBass)
+                let lhBass = clampToRange(Note(pitchClass: bassPC, octave: 3).midiNumber, range: 36...58)
+                let rhChord = closestVoicing(root: root, quality: quality, near: prevMean, centerMidi: 65, maxRadius: 10)
+                prevMean = Double(rhChord.reduce(0, +)) / Double(rhChord.count)
+                let combined = ([lhBass] + rhChord).sorted()
+                let spelled = combined.map { SpelledPitch(midiNote: $0, preferFlats: preferFlats) }
+
+                steps.append(
+                    DrillStep(
+                        index: steps.count,
+                        beatOffset: beat,
+                        durationBeats: spec.beatsPerStep,
+                        expectedSpelledPitches: spelled,
+                        expectedMidiNotes: Set(combined),
+                        expectedPitchClasses: symbol.pitchClasses,
+                        requiredBass: bassPC,
+                        matchingMode: .voicedChordWithBass,
+                        label: symbol.displayName(preferFlats: preferFlats),
+                        sublabel: "LH Bass: \(bassPC.displayName(preferFlats: preferFlats))  |  RH Chord"
+                    )
+                )
+                beat += spec.beatsPerStep
+            }
+        }
+        return steps
+    }
+
+    private static func generateSyncopatedComping(spec: ExerciseSpec) -> [DrillStep] {
+        let keyRoot = spec.scaleRoot ?? .c
+        let numerals = spec.progressionRomanNumerals.isEmpty ? ["I", "V", "vi", "IV"] : spec.progressionRomanNumerals
+        let preferFlats = spec.preferFlats || Scale(root: keyRoot, type: .major).preferFlats
+
+        var steps: [DrillStep] = []
+        var barStart = 0.0
+
+        for _ in 0..<max(1, spec.repetitions) {
+            for numeral in numerals {
+                let (root, quality) = resolveRomanNumeral(numeral, inKey: keyRoot)
+                let symbol = ChordSymbol(root: root, quality: quality)
+                let lhBass = clampToRange(Note(pitchClass: root, octave: 3).midiNumber, range: 36...58)
+                let rhChord = closestVoicing(root: root, quality: quality, near: 65, centerMidi: 65, maxRadius: 10)
+                let combined1 = ([lhBass] + rhChord).sorted()
+                let chordName = symbol.displayName(preferFlats: preferFlats)
+
+                // Beat 1: LH Bass + RH Chord
+                steps.append(
+                    DrillStep(
+                        index: steps.count,
+                        beatOffset: barStart,
+                        durationBeats: 1.5,
+                        expectedSpelledPitches: combined1.map { SpelledPitch(midiNote: $0, preferFlats: preferFlats) },
+                        expectedMidiNotes: Set(combined1),
+                        expectedPitchClasses: symbol.pitchClasses,
+                        requiredBass: root,
+                        matchingMode: .voicedChordWithBass,
+                        label: chordName,
+                        sublabel: "Beat 1: LH + RH"
+                    )
+                )
+
+                // Beat 2-and (1.5): Syncopated RH Push
+                steps.append(
+                    DrillStep(
+                        index: steps.count,
+                        beatOffset: barStart + 1.5,
+                        durationBeats: 1.5,
+                        expectedSpelledPitches: rhChord.map { SpelledPitch(midiNote: $0, preferFlats: preferFlats) },
+                        expectedMidiNotes: Set(rhChord),
+                        expectedPitchClasses: symbol.pitchClasses,
+                        matchingMode: .tightRegisterWindow(centerMidi: 65, maxRadius: 12),
+                        label: chordName,
+                        sublabel: "Beat 2-and: RH Push"
+                    )
+                )
+
+                // Beat 4 (3.0): RH Groove Hit
+                steps.append(
+                    DrillStep(
+                        index: steps.count,
+                        beatOffset: barStart + 3.0,
+                        durationBeats: 1.0,
+                        expectedSpelledPitches: rhChord.map { SpelledPitch(midiNote: $0, preferFlats: preferFlats) },
+                        expectedMidiNotes: Set(rhChord),
+                        expectedPitchClasses: symbol.pitchClasses,
+                        matchingMode: .tightRegisterWindow(centerMidi: 65, maxRadius: 12),
+                        label: chordName,
+                        sublabel: "Beat 4: RH Hit"
+                    )
+                )
+
+                barStart += 4.0
+            }
+        }
+        return steps
+    }
+
+    private static func generateBalladArpeggioComping(spec: ExerciseSpec) -> [DrillStep] {
+        let keyRoot = spec.scaleRoot ?? .c
+        let numerals = spec.progressionRomanNumerals.isEmpty ? ["I", "V", "vi", "IV"] : spec.progressionRomanNumerals
+        let preferFlats = spec.preferFlats || Scale(root: keyRoot, type: .major).preferFlats
+
+        var steps: [DrillStep] = []
+        var beat = 0.0
+
+        for _ in 0..<max(1, spec.repetitions) {
+            for numeral in numerals {
+                let (root, quality) = resolveRomanNumeral(numeral, inKey: keyRoot)
+                let symbol = ChordSymbol(root: root, quality: quality)
+                let baseOctave = root.rawValue >= 7 ? 2 : 3
+                let rootMidi = clampToRange(Note(pitchClass: root, octave: baseOctave).midiNumber, range: 36...55)
+                let fifthMidi = clampToRange(rootMidi + 7, range: 43...62)
+                let octaveMidi = clampToRange(rootMidi + 12, range: 48...67)
+                let thirdOffset = quality.intervals.contains(3) ? 3 : 4
+                let tenthMidi = clampToRange(octaveMidi + thirdOffset, range: 52...76)
+
+                // Ballad 1 - 5 - 8 - 10 rolling pattern
+                let pattern = [rootMidi, fifthMidi, octaveMidi, tenthMidi]
+                let chordName = symbol.displayName(preferFlats: preferFlats)
+
+                for (idx, midi) in pattern.enumerated() {
+                    let p = SpelledPitch(midiNote: midi, preferFlats: preferFlats)
+                    let role = idx < 2 ? "LH" : "RH"
+                    steps.append(
+                        DrillStep(
+                            index: steps.count,
+                            beatOffset: beat,
+                            durationBeats: spec.beatsPerStep,
+                            expectedSpelledPitches: [p],
+                            expectedMidiNotes: [midi],
+                            expectedPitchClasses: [p.pitchClass],
+                            matchingMode: .exactMidi,
+                            label: "\(chordName) • \(p.noteName)",
+                            sublabel: "\(role) Roll (\(idx == 0 ? "1" : idx == 1 ? "5" : idx == 2 ? "8" : "10"))"
+                        )
+                    )
+                    beat += spec.beatsPerStep
+                }
+            }
+        }
+        return steps
+    }
+
+    private static func generateSongMeasuresDrill(spec: ExerciseSpec) -> [DrillStep] {
+        guard !spec.songMeasures.isEmpty else {
+            return generateTwoHandComping(spec: spec)
+        }
+
+        let barLength = Double(spec.timeSignature.beatsPerBar)
+        var steps: [DrillStep] = []
+
+        for rep in 0..<max(1, spec.repetitions) {
+            for (barIndex, measure) in spec.songMeasures.enumerated() {
+                let barStart = Double(rep * spec.songMeasures.count + barIndex) * barLength
+                for hit in measure.hits.sorted(by: { $0.beatInBar < $1.beatInBar }) {
+                    let lh = hit.lhNotes.map { clampToRange($0) }
+                    let rh = hit.rhNotes.map { clampToRange($0) }
+                    let combined = (lh + rh).sorted()
+                    guard !combined.isEmpty else { continue }
+
+                    let spelled = combined.map { SpelledPitch(midiNote: $0, preferFlats: spec.preferFlats) }
+                    let rhNames = rh.map { SpelledPitch(midiNote: $0, preferFlats: spec.preferFlats).noteName }.joined(separator: "+")
+                    let lhNames = lh.map { SpelledPitch(midiNote: $0, preferFlats: spec.preferFlats).noteName }.joined(separator: "+")
+
+                    let label: String
+                    let sublabel: String
+                    if !lh.isEmpty && !rh.isEmpty {
+                        label = "\(measure.chordLabel) • \(rhNames)"
+                        sublabel = "LH: \(lhNames)  |  RH: \(rhNames)"
+                    } else if !rh.isEmpty {
+                        label = "\(measure.chordLabel) • \(rhNames)"
+                        sublabel = "Hold LH  |  RH: \(rhNames)"
+                    } else {
+                        label = measure.chordLabel
+                        sublabel = "LH: \(lhNames)"
+                    }
+
+                    steps.append(
+                        DrillStep(
+                            index: steps.count,
+                            beatOffset: barStart + hit.beatInBar,
+                            durationBeats: hit.durationBeats,
+                            expectedSpelledPitches: spelled,
+                            expectedMidiNotes: Set(combined),
+                            expectedPitchClasses: Set(combined.map { PitchClass(midiNote: $0) }),
+                            matchingMode: .exactMidi,
+                            label: label,
+                            sublabel: sublabel,
+                            fingeringHint: hit.fingeringHint
+                        )
+                    )
+                }
             }
         }
         return steps
@@ -1088,15 +1316,40 @@ public enum DrillGenerator: Sendable {
     }
 
     private static func resolveRomanNumeral(_ numeral: String, inKey keyRoot: PitchClass) -> (PitchClass, ChordQuality) {
+        let (root, quality, _) = resolveRomanNumeralWithBass(numeral, inKey: keyRoot)
+        return (root, quality)
+    }
+
+    private static func resolveRomanNumeralWithBass(
+        _ numeral: String,
+        inKey keyRoot: PitchClass
+    ) -> (PitchClass, ChordQuality, PitchClass?) {
         switch numeral {
-        case "I": return (keyRoot, .major)
-        case "ii": return (keyRoot.transposed(by: 2), .minor)
-        case "iii": return (keyRoot.transposed(by: 4), .minor)
-        case "IV": return (keyRoot.transposed(by: 5), .major)
-        case "V": return (keyRoot.transposed(by: 7), .major)
-        case "vi": return (keyRoot.transposed(by: 9), .minor)
-        case "vii°": return (keyRoot.transposed(by: 11), .diminished)
-        default: return (keyRoot, .major)
+        case "I": return (keyRoot, .major, nil)
+        case "i": return (keyRoot, .minor, nil)
+        case "I/3": return (keyRoot, .major, keyRoot.transposed(by: 4))
+        case "I/5": return (keyRoot, .major, keyRoot.transposed(by: 7))
+        case "i/b7": return (keyRoot, .minor, keyRoot.transposed(by: 10))
+        case "Imaj7": return (keyRoot, .major7, nil)
+        case "ii": return (keyRoot.transposed(by: 2), .minor, nil)
+        case "ii7": return (keyRoot.transposed(by: 2), .minor7, nil)
+        case "ii°": return (keyRoot.transposed(by: 2), .diminished, nil)
+        case "iii": return (keyRoot.transposed(by: 4), .minor, nil)
+        case "III": return (keyRoot.transposed(by: 3), .major, nil)
+        case "III7": return (keyRoot.transposed(by: 4), .dominant7, nil)
+        case "IV": return (keyRoot.transposed(by: 5), .major, nil)
+        case "iv": return (keyRoot.transposed(by: 5), .minor, nil)
+        case "V": return (keyRoot.transposed(by: 7), .major, nil)
+        case "v": return (keyRoot.transposed(by: 7), .minor, nil)
+        case "V7": return (keyRoot.transposed(by: 7), .dominant7, nil)
+        case "V/7": return (keyRoot.transposed(by: 7), .major, keyRoot.transposed(by: 11))
+        case "vi": return (keyRoot.transposed(by: 9), .minor, nil)
+        case "vi7": return (keyRoot.transposed(by: 9), .minor7, nil)
+        case "vi/5": return (keyRoot.transposed(by: 9), .minor, keyRoot.transposed(by: 4))
+        case "VI", "bVI": return (keyRoot.transposed(by: 8), .major, nil)
+        case "VII", "bVII": return (keyRoot.transposed(by: 10), .major, nil)
+        case "vii°": return (keyRoot.transposed(by: 11), .diminished, nil)
+        default: return (keyRoot, .major, nil)
         }
     }
 

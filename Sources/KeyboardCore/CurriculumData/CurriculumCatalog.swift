@@ -1,16 +1,18 @@
 import Foundation
 
-/// Complete 5-module, 24-lesson curriculum catalog for KeyboardHelper.
+/// Complete 7-module, 40-lesson curriculum catalog for KeyboardHelper.
 public enum CurriculumCatalog: Sendable {
     public static let modules: [Module] = [
         module1ScalesAndFingerings,
         module2TriadsAndDiatonicHarmony,
         module3InversionsAndVoiceLeading,
         module4SeventhsShellsAndGrooves,
-        module5SightReadingAndStaff
+        module5SightReadingAndStaff,
+        module6MelodyOverChords,
+        module7SongStudies
     ]
 
-    /// All 24 lessons flattened in curriculum order.
+    /// All 40 lessons flattened in curriculum order.
     public static var allLessons: [Lesson] {
         modules.flatMap(\.lessons)
     }
@@ -657,6 +659,56 @@ public enum CurriculumCatalog: Sendable {
                         octave: 4
                     )
                 ]
+            ),
+            Lesson(
+                id: "m2-l6",
+                moduleId: "module-2",
+                index: 6,
+                title: "Minor-Key Diatonic Chords",
+                summary: "Master the 7 natural minor chord families (i–ii°–III–iv–v–VI–VII) in A, E, and D Minor.",
+                theorySections: [
+                    TheorySection(
+                        id: "m2-l6-t1",
+                        title: "Minor Song Harmony",
+                        body: "In Natural Minor, the chord qualities follow i–ii°–III–iv–v–VI–VII. In A Minor, those are Am, Bdim, C, Dm, Em, F, and G—the exact building blocks of dramatic pop, rock, and film songs.",
+                        diagram: KeyboardDiagram(
+                            highlightedMidiNotes: [57, 60, 64, 65, 67, 69, 71, 72],
+                            labeledNotes: [57: "i (Am)", 60: "III (C)", 65: "VI (F)", 67: "VII (G)"],
+                            previewNotes: [57, 60, 64]
+                        )
+                    )
+                ],
+                exercises: [
+                    ExerciseSpec(
+                        id: "m2-l6-ex1",
+                        title: "Minor Diatonic Chords in A Minor",
+                        hand: .right,
+                        kind: .diatonicTriads,
+                        matchingMode: .exactMidi,
+                        repetitions: 1,
+                        beatsPerStep: 2.0,
+                        recommendedStartBpm: 60,
+                        targetBpm: 75,
+                        scaleRoot: .a,
+                        scaleType: .naturalMinor,
+                        octave: 4
+                    ),
+                    ExerciseSpec(
+                        id: "m2-l6-ex2",
+                        title: "Minor Diatonic Chords in E & D Minor",
+                        hand: .right,
+                        kind: .diatonicTriads,
+                        matchingMode: .exactMidi,
+                        repetitions: 1,
+                        beatsPerStep: 2.0,
+                        recommendedStartBpm: 55,
+                        targetBpm: 70,
+                        scaleRoot: .d,
+                        scaleType: .naturalMinor,
+                        octave: 4,
+                        preferFlats: true
+                    )
+                ]
             )
         ]
     )
@@ -828,6 +880,139 @@ public enum CurriculumCatalog: Sendable {
                         progressionRomanNumerals: ["I", "V", "vi", "IV"]
                     )
                 ]
+            ),
+            Lesson(
+                id: "m3-l5",
+                moduleId: "module-3",
+                index: 5,
+                title: "Classic Song Progressions (vi–IV–I–V & 50s)",
+                summary: "Fluidly cycle through vi–IV–I–V, I–vi–IV–V, and minor i–VI–III–VII in multiple keys.",
+                theorySections: [
+                    TheorySection(
+                        id: "m3-l5-t1",
+                        title: "One Shape Family, Many Songs",
+                        body: "Rotating the four chords of I–V–vi–IV to start on vi (Am–F–C–G) changes the emotional center completely. Practicing them with closest voice leading unlocks hundreds of songs instantly.",
+                        diagram: KeyboardDiagram(
+                            highlightedMidiNotes: [57, 60, 64, 65],
+                            labeledNotes: [57: "A", 60: "C", 64: "E", 65: "F (to IV)"],
+                            previewNotes: [57, 60, 64],
+                            previewStepDurationSeconds: 0.9,
+                            playSimultaneously: true
+                        )
+                    )
+                ],
+                exercises: [
+                    ExerciseSpec(
+                        id: "m3-l5-ex1",
+                        title: "50s Turnaround (I–vi–IV–V in C & G)",
+                        hand: .right,
+                        kind: .voiceLeadingProgression,
+                        matchingMode: .tightRegisterWindow(centerMidi: 64, maxRadius: 12),
+                        repetitions: 2,
+                        beatsPerStep: 2.0,
+                        recommendedStartBpm: 65,
+                        targetBpm: 80,
+                        scaleRoot: .c,
+                        progressionRomanNumerals: ["I", "vi", "IV", "V"]
+                    ),
+                    ExerciseSpec(
+                        id: "m3-l5-ex2",
+                        title: "Minor Epic Progression (i–VI–III–VII in Am)",
+                        hand: .right,
+                        kind: .voiceLeadingProgression,
+                        matchingMode: .tightRegisterWindow(centerMidi: 64, maxRadius: 12),
+                        repetitions: 2,
+                        beatsPerStep: 2.0,
+                        recommendedStartBpm: 65,
+                        targetBpm: 80,
+                        scaleRoot: .a,
+                        progressionRomanNumerals: ["i", "VI", "III", "VII"]
+                    )
+                ]
+            ),
+            Lesson(
+                id: "m3-l6",
+                moduleId: "module-3",
+                index: 6,
+                title: "Descending Bass Walkdowns & Slash Chords",
+                summary: "Walk your left hand stepwise down the scale (C -> G/B -> Am -> C/G -> F) under steady RH chords.",
+                theorySections: [
+                    TheorySection(
+                        id: "m3-l6-t1",
+                        title: "Basslines Tell the Story",
+                        body: "A descending bassline—C, B, A, G, F, E, D, G—creates irresistible forward motion while your right hand barely moves between chord shapes.",
+                        diagram: KeyboardDiagram(
+                            highlightedMidiNotes: [48, 47, 45, 43, 41],
+                            labeledNotes: [48: "C", 47: "B (G/B)", 45: "A (Am)", 43: "G (C/G)", 41: "F"],
+                            previewNotes: [48, 47, 45, 43, 41]
+                        )
+                    )
+                ],
+                exercises: [
+                    ExerciseSpec(
+                        id: "m3-l6-ex1",
+                        title: "8-Chord Slash Bass Walkdown in C",
+                        hand: .both,
+                        kind: .slashBassProgression,
+                        matchingMode: .voicedChordWithBass,
+                        repetitions: 1,
+                        beatsPerStep: 2.0,
+                        recommendedStartBpm: 58,
+                        targetBpm: 74,
+                        scaleRoot: .c,
+                        progressionRomanNumerals: ["I", "V/7", "vi", "I/5", "IV", "I/3", "ii7", "V"]
+                    )
+                ]
+            ),
+            Lesson(
+                id: "m3-l7",
+                moduleId: "module-3",
+                index: 7,
+                title: "Borrowed Chords & Song Color (IV–iv–I)",
+                summary: "Use modal mixture chords (minor iv, III7, bVII) for rich bridges and heartfelt resolutions.",
+                theorySections: [
+                    TheorySection(
+                        id: "m3-l7-t1",
+                        title: "Borrowing from Parallel Minor",
+                        body: "Dropping the 3rd of the IV chord (F Major -> F Minor in C Major) creates a bittersweet half-step pull (Ab -> G) back home to C.",
+                        diagram: KeyboardDiagram(
+                            highlightedMidiNotes: [60, 65, 68, 67],
+                            labeledNotes: [60: "C", 65: "F", 68: "Ab (iv)", 67: "G (resolves)"],
+                            previewNotes: [60, 65, 68],
+                            previewStepDurationSeconds: 0.9,
+                            playSimultaneously: true
+                        )
+                    )
+                ],
+                exercises: [
+                    ExerciseSpec(
+                        id: "m3-l7-ex1",
+                        title: "Plagal Color (I–IV–iv–I in C)",
+                        hand: .right,
+                        kind: .voiceLeadingProgression,
+                        matchingMode: .tightRegisterWindow(centerMidi: 64, maxRadius: 12),
+                        repetitions: 2,
+                        beatsPerStep: 2.0,
+                        recommendedStartBpm: 60,
+                        targetBpm: 75,
+                        scaleRoot: .c,
+                        progressionRomanNumerals: ["I", "IV", "iv", "I"],
+                        preferFlats: true
+                    ),
+                    ExerciseSpec(
+                        id: "m3-l7-ex2",
+                        title: "Pop Lift (I–III7–vi–IV in C)",
+                        hand: .right,
+                        kind: .voiceLeadingProgression,
+                        matchingMode: .tightRegisterWindow(centerMidi: 64, maxRadius: 12),
+                        repetitions: 2,
+                        beatsPerStep: 2.0,
+                        recommendedStartBpm: 58,
+                        targetBpm: 72,
+                        scaleRoot: .c,
+                        progressionRomanNumerals: ["I", "III7", "vi", "IV"]
+                    )
+                ]
             )
         ]
     )
@@ -992,6 +1177,77 @@ public enum CurriculumCatalog: Sendable {
                         chordRoots: [.c, .f, .g, .c],
                         chordQualities: [.major, .major, .major, .major],
                         octave: 4
+                    )
+                ]
+            ),
+            Lesson(
+                id: "m4-l4",
+                moduleId: "module-4",
+                index: 4,
+                title: "Ballad Rolling Arpeggios (1–5–8–10)",
+                summary: "Sweep smoothly across both hands with lush 1-5-8-10 ballad accompaniment patterns.",
+                theorySections: [
+                    TheorySection(
+                        id: "m4-l4-t1",
+                        title: "The Open 10th Ballad Sweep",
+                        body: "Playing Root-5th-Octave in the lower range and adding the 3rd an octave up (the 10th) turns simple triads into wide, warm piano ballad textures.",
+                        diagram: KeyboardDiagram(
+                            highlightedMidiNotes: [48, 55, 60, 64],
+                            labeledNotes: [48: "1", 55: "5", 60: "8", 64: "10 (3rd)"],
+                            previewNotes: [48, 55, 60, 64],
+                            previewStepDurationSeconds: 0.35
+                        )
+                    )
+                ],
+                exercises: [
+                    ExerciseSpec(
+                        id: "m4-l4-ex1",
+                        title: "1–5–8–10 Ballad Roll (I–V–vi–IV)",
+                        hand: .both,
+                        kind: .balladArpeggioComping,
+                        matchingMode: .exactMidi,
+                        repetitions: 1,
+                        beatsPerStep: 1.0,
+                        recommendedStartBpm: 68,
+                        targetBpm: 88,
+                        scaleRoot: .c,
+                        progressionRomanNumerals: ["I", "V", "vi", "IV"]
+                    )
+                ]
+            ),
+            Lesson(
+                id: "m4-l5",
+                moduleId: "module-4",
+                index: 5,
+                title: "Syncopated Pop & R&B Comping",
+                summary: "Lock in Beat 1 bass hits with upbeat '2-and' and Beat 4 right-hand rhythmic pushes.",
+                theorySections: [
+                    TheorySection(
+                        id: "m4-l5-t1",
+                        title: "Anticipating the Bar",
+                        body: "Instead of hitting every chord squarely on beats 1 and 3, pushing the right hand onto the 'and' of Beat 2 (beat 2.5) immediately creates modern pop and R&B momentum.",
+                        diagram: KeyboardDiagram(
+                            highlightedMidiNotes: [48, 60, 64, 67],
+                            labeledNotes: [48: "Beat 1", 60: "RH Push", 64: "RH", 67: "RH"],
+                            previewNotes: [48, 60, 64, 67],
+                            previewStepDurationSeconds: 0.5,
+                            playSimultaneously: true
+                        )
+                    )
+                ],
+                exercises: [
+                    ExerciseSpec(
+                        id: "m4-l5-ex1",
+                        title: "Pop Syncopation (I–V–vi–IV in C)",
+                        hand: .both,
+                        kind: .syncopatedComping,
+                        matchingMode: .voicedChordWithBass,
+                        repetitions: 1,
+                        beatsPerStep: 1.0,
+                        recommendedStartBpm: 66,
+                        targetBpm: 84,
+                        scaleRoot: .c,
+                        progressionRomanNumerals: ["I", "V", "vi", "IV"]
                     )
                 ]
             )

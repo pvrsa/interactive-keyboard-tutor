@@ -162,6 +162,11 @@ public enum ExerciseVariationKind: String, CaseIterable, Codable, Sendable, Hash
     case triadInversions
     case voiceLeadingProgression
     case twoHandComping
+    case slashBassProgression
+    case syncopatedComping
+    case balladArpeggioComping
+    case melodyOverChords
+    case songArrangement
     case seventhChordsAndShells
     case iiVIProgression
     case brokenChordsAndArpeggios
@@ -170,6 +175,43 @@ public enum ExerciseVariationKind: String, CaseIterable, Codable, Sendable, Hash
     case staffRhythmAndKeySig
     case sightReadingMelody
     case grandStaffSightReading
+}
+
+/// A single rhythmic/harmonic hit inside a `SongMeasure` pairing optional left-hand
+/// accompaniment notes with right-hand melody notes.
+public struct SongHit: Codable, Sendable, Hashable {
+    public let beatInBar: Double
+    public let durationBeats: Double
+    public let lhNotes: [Int]
+    public let rhNotes: [Int]
+    public let fingeringHint: [Int: Int]
+
+    public init(
+        beatInBar: Double,
+        durationBeats: Double = 1.0,
+        lhNotes: [Int] = [],
+        rhNotes: [Int] = [],
+        fingeringHint: [Int: Int] = [:]
+    ) {
+        self.beatInBar = beatInBar
+        self.durationBeats = durationBeats
+        self.lhNotes = lhNotes
+        self.rhNotes = rhNotes
+        self.fingeringHint = fingeringHint
+    }
+}
+
+/// One bar of a chord-and-melody song arrangement.
+public struct SongMeasure: Codable, Sendable, Hashable {
+    public let chordLabel: String
+    public let chordSymbol: ChordSymbol
+    public let hits: [SongHit]
+
+    public init(chordLabel: String, chordSymbol: ChordSymbol, hits: [SongHit]) {
+        self.chordLabel = chordLabel
+        self.chordSymbol = chordSymbol
+        self.hits = hits
+    }
 }
 
 /// Declarative specification of a playable exercise inside a `Lesson`.
@@ -197,6 +239,7 @@ public struct ExerciseSpec: Identifiable, Codable, Sendable, Hashable {
     public let octave: Int
     public let tier: Int
     public let preferFlats: Bool
+    public let songMeasures: [SongMeasure]
     public let instructions: String?
 
     public init(
@@ -221,6 +264,7 @@ public struct ExerciseSpec: Identifiable, Codable, Sendable, Hashable {
         octave: Int = 4,
         tier: Int = 1,
         preferFlats: Bool = false,
+        songMeasures: [SongMeasure] = [],
         instructions: String? = nil
     ) {
         self.id = id
@@ -244,6 +288,7 @@ public struct ExerciseSpec: Identifiable, Codable, Sendable, Hashable {
         self.octave = octave
         self.tier = tier
         self.preferFlats = preferFlats
+        self.songMeasures = songMeasures
         self.instructions = instructions
     }
 }

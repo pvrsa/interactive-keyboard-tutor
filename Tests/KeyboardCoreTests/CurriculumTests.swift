@@ -3,13 +3,13 @@ import Testing
 
 @Suite("CurriculumTests")
 struct CurriculumTests {
-    @Test("Curriculum has 5 modules and 24 lessons with expected track structure")
+    @Test("Curriculum has 7 modules and 40 lessons with expected track structure")
     func moduleAndLessonCounts() {
-        #expect(CurriculumCatalog.modules.count == 5)
-        #expect(CurriculumCatalog.allLessons.count == 24)
+        #expect(CurriculumCatalog.modules.count == 7)
+        #expect(CurriculumCatalog.allLessons.count == 40)
 
         let counts = CurriculumCatalog.modules.map(\.lessons.count)
-        #expect(counts == [7, 5, 4, 3, 5])
+        #expect(counts == [7, 6, 7, 5, 5, 6, 4])
 
         #expect(CurriculumCatalog.modules[0].isEntryTrack == true)
         #expect(CurriculumCatalog.modules[1].isEntryTrack == true)
@@ -18,6 +18,9 @@ struct CurriculumTests {
         #expect(CurriculumCatalog.modules[3].isEntryTrack == false)
         #expect(CurriculumCatalog.modules[3].prerequisiteModuleId == "module-3")
         #expect(CurriculumCatalog.modules[4].isEntryTrack == true)
+        #expect(CurriculumCatalog.modules[5].isEntryTrack == true)
+        #expect(CurriculumCatalog.modules[6].isEntryTrack == false)
+        #expect(CurriculumCatalog.modules[6].prerequisiteModuleId == "module-6")
     }
 
     @Test("Lesson 1 includes MIDI finger-detection theory notice and Module 5 sets attack-timing notice")
@@ -42,7 +45,7 @@ struct CurriculumTests {
         #expect(lesson43.exercises.contains { $0.timeSignature == .threeFour })
     }
 
-    @Test("Every generated drill step and theory diagram across all 24 lessons stays strictly in MIDI 36...84")
+    @Test("Every generated drill step and theory diagram across all 40 lessons stays strictly in MIDI 36...84")
     func allExercisesStrictlyInsideRange() {
         let allowed = 36...84
         for module in CurriculumCatalog.modules {
@@ -96,12 +99,17 @@ struct CurriculumTests {
         let m1 = CurriculumCatalog.module(id: "module-1")!
         let m3 = CurriculumCatalog.module(id: "module-3")!
         let m5 = CurriculumCatalog.module(id: "module-5")!
+        let m6 = CurriculumCatalog.module(id: "module-6")!
+        let m7 = CurriculumCatalog.module(id: "module-7")!
 
         #expect(CurriculumCatalog.isModuleUnlocked(m1, progress: progress) == true)
         #expect(CurriculumCatalog.isModuleUnlocked(m3, progress: progress) == false)
         #expect(CurriculumCatalog.isModuleUnlocked(m5, progress: progress) == true)
+        #expect(CurriculumCatalog.isModuleUnlocked(m6, progress: progress) == true)
+        #expect(CurriculumCatalog.isModuleUnlocked(m7, progress: progress) == false)
 
         progress.settings.unlockAllLessons = true
         #expect(CurriculumCatalog.isModuleUnlocked(m3, progress: progress) == true)
+        #expect(CurriculumCatalog.isModuleUnlocked(m7, progress: progress) == true)
     }
 }
