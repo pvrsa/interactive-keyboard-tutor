@@ -1,0 +1,826 @@
+import AppKit
+import Foundation
+import KeyboardCore
+import Observation
+import os
+
+/// Top-level navigation destinations in the application sidebar.
+public enum SidebarDestination: Hashable, Sendable {
+    case freePlay
+    case lesson(String)
+    case settings
+}
+
+/// Active segment inside `LessonView`.
+public enum LessonTab: String, CaseIterable, Sendable {
+    case theory = "Theory"
+    case practice = "Practice"
+}
+
+/// Discrete-event `@MainActor @Observable` application coordinator.
+/// Holds hardware contracts, practice state, active notes, chord detection, and persisted progress.
+/// Never updates `@Observable` properties on a 60fps timer.
+@MainActor
+@Observable
+public final class AppState {
+    // MARK: - Dependencies
+
+    public let midiInput: any MIDIInputProviding
+    public let audioEngine: any AudioEngineControlling
+    public let progressStore: ProgressStore
+    public let practiceEngine: PracticeEngine
+    public let examplePlayer: ExamplePlayer
+
+    // MARK: - Persisted State
+
+    public private(set) var userProgress: UserProgress
+
+    // MARK: - Navigation & Selection
+
+    public var selectedDestination: SidebarDestination
+    public private(set) var selectedLessonId: String
+    public private(set) var selectedExerciseIndex: Int = 0
+    public var lessonTab: LessonTab = .theory
+
+    // MARK: - Transport & Practice Configuration
+
+    public var practiceMode: PracticeMode = .warmup
+    public private(set) var bpm: Int
+    public private(set) var timeSignature: TimeSignature
+    public var speedLadderEnabled: Bool = false
+    public private(set) var customDrillSequence: DrillSequence?
+
+    // MARK: - Live Discrete MIDI / QWERTY State
+
+    public private(set) var activeMidiNotes: Set<Int> = []
+    public private(set) var lastVelocity: UInt8 = 0
+    public private(set) var sustainPedalDown: Bool = false
+    public private(set) var detectedChord: DetectedChord?
+    public private(set) var detectedInterval: String?
+
+    public private(set) var qwertyModeEnabled: Bool = false
+    public var qwertyOctaveOffset: Int = 0
+    public private(set) var activeQwertyKeys: [String: Int] = [:]
+
+    // MARK: - Free-Play Metronome State
+
+    public private(set) var isFreePlayMetronomeRunning: Bool = false
+    public private(set) var freePlayMetronomeClock: MetronomeClock?
+
+    // MARK: - Modal / Focus Guard
+
+    public var isModalOpen: Bool = false
+
+    // MARK: - Private Observation State
+
+    private var recordedResultCount: Int = 0
+    private var lastObservedConnected: Bool
+    private let cleanup = ObserverCleanup()
+
+    /// QWERTY layout mapping (`A S D F G H J K L` white keys + `W E T Y U O P` black keys).
+    public static let qwertySemitoneMap: [String: Int] = [
+        "a": 0,   // C
+        "w": 1,   // C#
+        "s": 2,   // D
+        "e": 3,   // D#
+        "d": 4,   // E
+        "f": 5,   // F
+        "t": 6,   // F#
+        "g": 7,   // G
+        "y": 8,   // G#
+        "h": 9,   // A
+        "u": 10,  // A#
+        "j": 11,  // B
+        "k": 12,  // C+1
+        "o": 13,  // C#+1
+        "l": 14,  // D+1
+        "p": 15   // D#+1
+    ]
+
+    public init(
+        midiInput: any MIDIInputProviding,
+        audioEngine: any AudioEngineControlling,
+        progressStore: ProgressStore = ProgressStore(),
+        observeLifecycleNotifications: Bool = true
+    ) {
+        self.midiInput = midiInput
+        self.audioEngine = audioEngine
+        self.progressStore = progressStore
+
+        let loadedProgress = progressStore.load()
+        self.userProgress = loadedProgress
+
+        let firstLesson = CurriculumCatalog.allLessons.first
+        let initialLessonId = firstLesson?.id ?? "m1-l1"
+        let initialExercise = firstLesson?.exercises.first
+        self.selectedLessonId = initialLessonId
+        self.selectedDestination = .lesson(initialLessonId)
+        self.bpm = Self.clampBpm(initialExercise?.recommendedStartBpm ?? 80)
+        self.timeSignature = initialExercise?.timeSignature ?? .fourFour
+
+        self.practiceEngine = PracticeEngine(audioEngine: audioEngine)
+        self.examplePlayer = ExamplePlayer(audioEngine: audioEngine)
+        self.lastObservedConnected = midiInput.isConnected
+
+        applyAudioSettings(loadedProgress.settings)
+        if let savedDeviceID = loadedProgress.settings.selectedMidiSourceID {
+            midiInput.selectDevice(savedDeviceID)
+        }
+
+        // Low-latency real-time audio path: zero actor hops.
+        midiInput.onRealtimeAudioEvent = { [weak audioEngine] event in
+            audioEngine?.handleRealtimeEvent(event)
+        }
+
+        // Discrete UI & scoring path on @MainActor.
+        midiInput.onUIEvent = { [weak self] event in
+            self?.handleIncomingUIEvent(event)
+        }
+
+        if observeLifecycleNotifications {
+            startObservers()
+        }
+    }
+
+    deinit {
+        cleanup.invalidate()
+    }
+
+    // MARK: - Computed Helpers
+
+    public var currentLesson: Lesson {
+        CurriculumCatalog.lesson(id: selectedLessonId)
+            ?? CurriculumCatalog.allLessons[0]
+    }
+
+    public var currentExercise: ExerciseSpec {
+        let exercises = currentLesson.exercises
+        guard !exercises.isEmpty else {
+            return ExerciseSpec(
+                id: "fallback",
+                title: "Practice",
+                hand: .right,
+                kind: .scaleAscendingDescending
+            )
+        }
+        let safeIndex = min(max(0, selectedExerciseIndex), exercises.count - 1)
+        return exercises[safeIndex]
+    }
+
+    public var currentSequenceForDisplay: DrillSequence {
+        if let active = practiceEngine.activeSequence,
+           practiceEngine.state != .idle {
+            return active
+        }
+        if let customDrillSequence {
+            return customDrillSequence
+        }
+        return DrillGenerator.generate(lessonId: currentLesson.id, exercise: currentExercise)
+    }
+
+    public var isPracticeRunning: Bool {
+        practiceEngine.state == .countingIn || practiceEngine.state == .active
+    }
+
+    public var isSettingsActive: Bool {
+        selectedDestination == .settings
+    }
+
+    public var canUseBareSpaceShortcut: Bool {
+        !qwertyModeEnabled && !isSettingsActive && !isModalOpen
+    }
+
+    /// Reconstructs the active `MetronomeClock` for direct `TimelineView` / `Canvas` evaluation
+    /// without 60fps `@Observable` updates.
+    public var activeMetronomeClock: MetronomeClock? {
+        if practiceEngine.state == .countingIn || practiceEngine.state == .active,
+           let snapshot = practiceEngine.currentBeatSnapshot {
+            let sig = practiceEngine.activeSequence?.timeSignature ?? timeSignature
+            return Self.reconstructClock(
+                from: snapshot,
+                bpm: practiceEngine.currentBpm,
+                timeSignature: sig,
+                countInBars: userProgress.settings.countInBars
+            )
+        }
+        if isFreePlayMetronomeRunning {
+            return freePlayMetronomeClock
+        }
+        return nil
+    }
+
+    public static func reconstructClock(
+        from snapshot: BeatSnapshot,
+        bpm: Int,
+        timeSignature: TimeSignature,
+        countInBars: Int
+    ) -> MetronomeClock {
+        let clampedBpm = Double(min(max(bpm, 20), 300))
+        let secondsPerBeat = 60.0 / clampedBpm
+        let elapsedAtSnap = snapshot.sessionBeat * secondsPerBeat
+        let startHost: UInt64
+        if elapsedAtSnap >= 0 {
+            let ticks = HostClock.secondsToHostTicks(elapsedAtSnap)
+            startHost = snapshot.hostTime > ticks ? snapshot.hostTime - ticks : 0
+        } else {
+            startHost = snapshot.hostTime &+ HostClock.secondsToHostTicks(-elapsedAtSnap)
+        }
+        return MetronomeClock(
+            bpm: clampedBpm,
+            timeSignature: timeSignature,
+            countInBars: countInBars,
+            startHostTime: startHost
+        )
+    }
+
+    // MARK: - Navigation & Selection
+
+    public func selectDestination(_ destination: SidebarDestination) {
+        if selectedDestination == destination { return }
+        stopPracticeAndSilence(resetResults: true)
+        selectedDestination = destination
+
+        if case .lesson(let lessonId) = destination {
+            configureSelectedLesson(lessonId: lessonId, exerciseIndex: 0)
+        }
+    }
+
+    public func selectLesson(id: String, exerciseIndex: Int = 0) {
+        stopPracticeAndSilence(resetResults: true)
+        selectedDestination = .lesson(id)
+        configureSelectedLesson(lessonId: id, exerciseIndex: exerciseIndex)
+    }
+
+    public func selectExercise(at index: Int) {
+        let exercises = currentLesson.exercises
+        guard !exercises.isEmpty else { return }
+        let clamped = min(max(0, index), exercises.count - 1)
+        stopPracticeAndSilence(resetResults: true)
+        selectedExerciseIndex = clamped
+        customDrillSequence = nil
+        let spec = exercises[clamped]
+        bpm = Self.clampBpm(spec.recommendedStartBpm)
+        timeSignature = spec.timeSignature
+    }
+
+    // MARK: - Practice Lifecycle
+
+    public func startPractice(startHostTime: UInt64? = nil) {
+        examplePlayer.stop()
+        stopFreePlayMetronome()
+        silenceAllNotes()
+        recordedResultCount = 0
+
+        if let custom = customDrillSequence {
+            practiceEngine.start(
+                sequences: [custom],
+                bpm: bpm,
+                mode: practiceMode,
+                settings: userProgress.settings,
+                passThreshold: currentLesson.passThreshold,
+                speedLadder: speedLadderEnabled,
+                autoContinueSpeedLadder: false,
+                startHostTime: startHostTime
+            )
+        } else {
+            practiceEngine.start(
+                lesson: currentLesson,
+                exercise: currentExercise,
+                bpm: bpm,
+                mode: practiceMode,
+                settings: userProgress.settings,
+                speedLadder: speedLadderEnabled,
+                autoContinueSpeedLadder: false,
+                startHostTime: startHostTime
+            )
+        }
+    }
+
+    public func stopPractice() {
+        practiceEngine.stop(resetResults: false)
+        examplePlayer.stop()
+        silenceAllNotes()
+        syncCompletedResults()
+    }
+
+    public func retryPractice(startHostTime: UInt64? = nil) {
+        practiceEngine.stop(resetResults: true)
+        examplePlayer.stop()
+        silenceAllNotes()
+        startPractice(startHostTime: startHostTime)
+    }
+
+    public func startWeakSpotDrill(startHostTime: UInt64? = nil) {
+        guard let result = practiceEngine.lastResult else { return }
+        let baseSequence = practiceEngine.activeSequence
+            ?? customDrillSequence
+            ?? DrillGenerator.generate(lessonId: currentLesson.id, exercise: currentExercise)
+        guard let weakSeq = DrillGenerator.generateWeakSpotDrill(from: result, baseSequence: baseSequence) else {
+            return
+        }
+        customDrillSequence = weakSeq
+        bpm = Self.clampBpm(weakSeq.recommendedStartBpm)
+        timeSignature = weakSeq.timeSignature
+        startPractice(startHostTime: startHostTime)
+    }
+
+    public func clearWeakSpotDrill() {
+        stopPractice()
+        customDrillSequence = nil
+        bpm = Self.clampBpm(currentExercise.recommendedStartBpm)
+        timeSignature = currentExercise.timeSignature
+    }
+
+    /// Deterministic test helper to advance practice timers and flush persisted results synchronously.
+    public func tickPractice(atHostTime hostTime: UInt64) {
+        practiceEngine.tick(atHostTime: hostTime)
+        syncCompletedResults()
+    }
+
+    // MARK: - Example Playback
+
+    public func toggleExamplePlayback() {
+        if examplePlayer.isPlaying {
+            examplePlayer.stop()
+            silenceAllNotes()
+            return
+        }
+        stopPractice()
+        stopFreePlayMetronome()
+        let sequence = currentSequenceForDisplay
+        examplePlayer.play(sequence: sequence, bpm: bpm)
+    }
+
+    public func playDiagramPreview(_ diagram: KeyboardDiagram) {
+        stopPractice()
+        stopFreePlayMetronome()
+        silenceAllNotes()
+        examplePlayer.play(diagram: diagram)
+    }
+
+    // MARK: - Free Play Metronome
+
+    public func toggleFreePlayMetronome() {
+        if isFreePlayMetronomeRunning {
+            stopFreePlayMetronome()
+        } else {
+            startFreePlayMetronome()
+        }
+    }
+
+    public func startFreePlayMetronome() {
+        guard !isPracticeRunning else { return }
+        examplePlayer.stop()
+        let startHost = MetronomeClock.scheduledStartHostTime()
+        let clock = MetronomeClock(
+            bpm: Double(bpm),
+            timeSignature: timeSignature,
+            countInBars: 0,
+            startHostTime: startHost
+        )
+        freePlayMetronomeClock = clock
+        isFreePlayMetronomeRunning = true
+        audioEngine.startMetronome(
+            bpm: Double(bpm),
+            beatsPerBar: timeSignature.beatsPerBar,
+            secondaryAccentBeat: timeSignature.secondaryAccentBeat,
+            subdivision: userProgress.settings.metronomeSubdivision,
+            startHostTime: startHost
+        )
+    }
+
+    public func stopFreePlayMetronome() {
+        guard isFreePlayMetronomeRunning || freePlayMetronomeClock != nil else { return }
+        isFreePlayMetronomeRunning = false
+        freePlayMetronomeClock = nil
+        audioEngine.stopMetronome()
+    }
+
+    // MARK: - Transport Controls
+
+    public func setBpm(_ newBpm: Int) {
+        let clamped = Self.clampBpm(newBpm)
+        guard bpm != clamped else { return }
+        bpm = clamped
+        if isFreePlayMetronomeRunning, let existing = freePlayMetronomeClock {
+            let now = HostClock.nowHostTime()
+            freePlayMetronomeClock = existing.withUpdatedBpm(Double(clamped), atHostTime: now)
+            audioEngine.updateMetronome(
+                bpm: Double(clamped),
+                beatsPerBar: timeSignature.beatsPerBar,
+                secondaryAccentBeat: timeSignature.secondaryAccentBeat,
+                subdivision: userProgress.settings.metronomeSubdivision
+            )
+        }
+    }
+
+    public func setTimeSignature(_ signature: TimeSignature) {
+        guard timeSignature != signature else { return }
+        timeSignature = signature
+        if isFreePlayMetronomeRunning {
+            startFreePlayMetronome()
+        }
+    }
+
+    public func setSubdivision(_ subdivision: Int) {
+        let clamped = (subdivision == 2) ? 2 : 1
+        updateSettings { $0.metronomeSubdivision = clamped }
+    }
+
+    public func toggleSynthMute() {
+        updateSettings { $0.synthEnabled.toggle() }
+    }
+
+    public func setSynthVolume(_ volume: Float) {
+        let clamped = min(max(volume, 0), 1)
+        updateSettings { $0.synthVolume = clamped }
+    }
+
+    public func toggleMetronomeMute() {
+        updateSettings { $0.metronomeClickEnabled.toggle() }
+    }
+
+    public func setMetronomeVolume(_ volume: Float) {
+        let clamped = min(max(volume, 0), 1)
+        updateSettings { $0.metronomeVolume = clamped }
+    }
+
+    // MARK: - MIDI Device Management
+
+    public func selectMIDIDevice(_ id: Int32?) {
+        silenceAllNotes()
+        midiInput.selectDevice(id)
+        lastObservedConnected = midiInput.isConnected
+        updateSettings { $0.selectedMidiSourceID = id }
+    }
+
+    public func refreshMIDIDevices() {
+        let previousConnected = midiInput.isConnected
+        midiInput.refreshDevices()
+        if previousConnected && !midiInput.isConnected {
+            silenceAllNotes()
+        }
+        lastObservedConnected = midiInput.isConnected
+    }
+
+    // MARK: - Incoming MIDI & QWERTY Input
+
+    public func handleIncomingUIEvent(_ event: MIDIEvent) {
+        switch event.kind {
+        case .noteOn(let note, let velocity) where velocity > 0:
+            activeMidiNotes.insert(note)
+            lastVelocity = velocity
+        case .noteOn(let note, _):
+            activeMidiNotes.remove(note)
+        case .noteOff(let note):
+            activeMidiNotes.remove(note)
+        case .sustainPedal(let down):
+            sustainPedalDown = down
+        }
+
+        updateChordAndIntervalDetection()
+        practiceEngine.processMIDIEvent(event)
+        syncCompletedResults()
+    }
+
+    public func toggleQwertyMode() {
+        if qwertyModeEnabled {
+            releaseAllQwertyKeys()
+            qwertyModeEnabled = false
+        } else {
+            qwertyModeEnabled = true
+        }
+    }
+
+    public func setQwertyMode(_ enabled: Bool) {
+        if enabled != qwertyModeEnabled {
+            toggleQwertyMode()
+        }
+    }
+
+    @discardableResult
+    public func handleQwertyKeyDown(_ character: String, isRepeat: Bool = false) -> Bool {
+        guard qwertyModeEnabled else { return false }
+        let key = character.lowercased()
+
+        if key == "z" {
+            if !isRepeat {
+                qwertyOctaveOffset = max(-2, qwertyOctaveOffset - 1)
+            }
+            return true
+        }
+        if key == "x" {
+            if !isRepeat {
+                qwertyOctaveOffset = min(2, qwertyOctaveOffset + 1)
+            }
+            return true
+        }
+
+        guard let semitone = Self.qwertySemitoneMap[key] else {
+            return false
+        }
+        if isRepeat || activeQwertyKeys[key] != nil {
+            return true
+        }
+
+        let midiNote = min(max(60 + qwertyOctaveOffset * 12 + semitone, 0), 127)
+        activeQwertyKeys[key] = midiNote
+        let event = MIDIEvent(
+            kind: .noteOn(note: midiNote, velocity: 96),
+            channel: 0,
+            hostTime: HostClock.nowHostTime()
+        )
+        midiInput.injectMockEvent(event)
+        return true
+    }
+
+    @discardableResult
+    public func handleQwertyKeyUp(_ character: String) -> Bool {
+        let key = character.lowercased()
+        guard let midiNote = activeQwertyKeys.removeValue(forKey: key) else {
+            return qwertyModeEnabled && (Self.qwertySemitoneMap[key] != nil || key == "z" || key == "x")
+        }
+        let event = MIDIEvent(
+            kind: .noteOff(note: midiNote),
+            channel: 0,
+            hostTime: HostClock.nowHostTime()
+        )
+        midiInput.injectMockEvent(event)
+        return true
+    }
+
+    public func injectVirtualKeyDown(_ midiNote: Int, velocity: UInt8 = 90) {
+        let clamped = min(max(midiNote, 0), 127)
+        let event = MIDIEvent(
+            kind: .noteOn(note: clamped, velocity: velocity),
+            channel: 0,
+            hostTime: HostClock.nowHostTime()
+        )
+        midiInput.injectMockEvent(event)
+    }
+
+    public func injectVirtualKeyUp(_ midiNote: Int) {
+        let clamped = min(max(midiNote, 0), 127)
+        let event = MIDIEvent(
+            kind: .noteOff(note: clamped),
+            channel: 0,
+            hostTime: HostClock.nowHostTime()
+        )
+        midiInput.injectMockEvent(event)
+    }
+
+    // MARK: - Settings & Progress Persistence
+
+    public func updateSettings(_ mutate: (inout AppSettings) -> Void) {
+        mutate(&userProgress.settings)
+        applyAudioSettings(userProgress.settings)
+        saveProgress()
+    }
+
+    public func setManualPass(_ passed: Bool, for lessonId: String) {
+        userProgress.setManualPass(passed, for: lessonId)
+        saveProgress()
+    }
+
+    public func resetProgress() {
+        stopPracticeAndSilence(resetResults: true)
+        userProgress.lessonProgress.removeAll()
+        userProgress.totalPracticeSeconds = 0
+        saveProgress()
+    }
+
+    public func handleAppDidResignActive() {
+        examplePlayer.stop()
+        releaseAllQwertyKeys()
+        silenceAllNotes()
+    }
+
+    public func syncCompletedResults() {
+        let results = practiceEngine.completedResults
+        guard results.count > recordedResultCount else { return }
+
+        for idx in recordedResultCount..<results.count {
+            let result = results[idx]
+            if result.exerciseId.hasSuffix("-weakspots") {
+                userProgress.totalPracticeSeconds += max(0, result.durationSeconds)
+            } else {
+                let attempt = AttemptRecord(
+                    bpm: result.bpm,
+                    mode: practiceEngine.mode,
+                    overallScore: result.overallScore,
+                    pitchScore: result.pitchScore,
+                    timingScore: result.timingScore,
+                    passed: result.passed,
+                    durationSeconds: result.durationSeconds
+                )
+                userProgress.recordAttempt(
+                    attempt,
+                    lessonId: result.lessonId,
+                    exerciseId: result.exerciseId
+                )
+            }
+        }
+        recordedResultCount = results.count
+
+        if practiceEngine.speedLadderEnabled,
+           practiceEngine.currentBpm != bpm {
+            bpm = Self.clampBpm(practiceEngine.currentBpm)
+        }
+
+        saveProgress()
+    }
+
+    // MARK: - Private Helpers
+
+    private func configureSelectedLesson(lessonId: String, exerciseIndex: Int) {
+        selectedLessonId = lessonId
+        let exercises = currentLesson.exercises
+        let clampedIndex = exercises.isEmpty ? 0 : min(max(0, exerciseIndex), exercises.count - 1)
+        selectedExerciseIndex = clampedIndex
+        customDrillSequence = nil
+
+        if !exercises.isEmpty {
+            let spec = exercises[clampedIndex]
+            bpm = Self.clampBpm(spec.recommendedStartBpm)
+            timeSignature = spec.timeSignature
+        }
+    }
+
+    private func stopPracticeAndSilence(resetResults: Bool) {
+        practiceEngine.stop(resetResults: resetResults)
+        examplePlayer.stop()
+        stopFreePlayMetronome()
+        silenceAllNotes()
+        if resetResults {
+            recordedResultCount = 0
+        }
+    }
+
+    private func releaseAllQwertyKeys() {
+        guard !activeQwertyKeys.isEmpty else { return }
+        let notes = activeQwertyKeys.values.sorted()
+        activeQwertyKeys.removeAll()
+        let now = HostClock.nowHostTime()
+        for note in notes {
+            let event = MIDIEvent(kind: .noteOff(note: note), channel: 0, hostTime: now)
+            midiInput.injectMockEvent(event)
+        }
+    }
+
+    private func silenceAllNotes() {
+        activeQwertyKeys.removeAll()
+        activeMidiNotes.removeAll()
+        sustainPedalDown = false
+        detectedChord = nil
+        detectedInterval = nil
+        audioEngine.allNotesOff()
+    }
+
+    private func updateChordAndIntervalDetection() {
+        if activeMidiNotes.count >= 3 {
+            detectedChord = ChordDetector.detect(from: activeMidiNotes)
+            detectedInterval = nil
+        } else if activeMidiNotes.count == 2 {
+            detectedChord = nil
+            detectedInterval = ChordDetector.detectInterval(from: activeMidiNotes)
+        } else {
+            detectedChord = nil
+            detectedInterval = nil
+        }
+    }
+
+    private func applyAudioSettings(_ settings: AppSettings) {
+        audioEngine.synthEnabled = settings.synthEnabled
+        audioEngine.synthVolume = settings.synthVolume
+        audioEngine.metronomeEnabled = settings.metronomeClickEnabled
+        audioEngine.metronomeVolume = settings.metronomeVolume
+
+        if isFreePlayMetronomeRunning {
+            audioEngine.updateMetronome(
+                bpm: Double(bpm),
+                beatsPerBar: timeSignature.beatsPerBar,
+                secondaryAccentBeat: timeSignature.secondaryAccentBeat,
+                subdivision: settings.metronomeSubdivision
+            )
+        }
+    }
+
+    private func saveProgress() {
+        try? progressStore.save(userProgress)
+    }
+
+    private static func clampBpm(_ value: Int) -> Int {
+        min(max(value, 40), 220)
+    }
+
+    private func startObservers() {
+        let token = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleAppDidResignActive()
+            }
+        }
+        cleanup.addNotificationToken(token)
+
+        let practiceTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let changed = await Self.waitForObservationChange {
+                    _ = self.practiceEngine.completedResults.count
+                    _ = self.practiceEngine.state
+                }
+                if !changed || Task.isCancelled { break }
+                self.syncCompletedResults()
+            }
+        }
+        cleanup.addTask(practiceTask)
+
+        if midiInput is any Observable {
+            let midiTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    guard let self else { return }
+                    let changed = await Self.waitForObservationChange {
+                        _ = self.midiInput.isConnected
+                        _ = self.midiInput.availableDevices
+                        _ = self.midiInput.selectedDeviceID
+                    }
+                    if !changed || Task.isCancelled { break }
+                    let connectedNow = self.midiInput.isConnected
+                    if self.lastObservedConnected && !connectedNow {
+                        self.silenceAllNotes()
+                    }
+                    self.lastObservedConnected = connectedNow
+                }
+            }
+            cleanup.addTask(midiTask)
+        }
+    }
+
+    @MainActor
+    private static func waitForObservationChange(_ apply: @escaping @MainActor () -> Void) async -> Bool {
+        let box = OSAllocatedUnfairLock<CheckedContinuation<Bool, Never>?>(initialState: nil)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                box.withLock { $0 = continuation }
+                withObservationTracking {
+                    apply()
+                } onChange: {
+                    let cont = box.withLock { slot -> CheckedContinuation<Bool, Never>? in
+                        let c = slot
+                        slot = nil
+                        return c
+                    }
+                    cont?.resume(returning: true)
+                }
+            }
+        } onCancel: {
+            let cont = box.withLock { slot -> CheckedContinuation<Bool, Never>? in
+                let c = slot
+                slot = nil
+                return c
+            }
+            cont?.resume(returning: false)
+        }
+    }
+}
+
+private struct NotificationTokenBox: @unchecked Sendable {
+    let token: NSObjectProtocol
+}
+
+private final class ObserverCleanup: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock<(tasks: [Task<Void, Never>], tokens: [NotificationTokenBox])>(
+        initialState: (tasks: [], tokens: [])
+    )
+
+    func addTask(_ task: Task<Void, Never>) {
+        lock.withLock { $0.tasks.append(task) }
+    }
+
+    func addNotificationToken(_ token: NSObjectProtocol) {
+        let box = NotificationTokenBox(token: token)
+        lock.withLock { $0.tokens.append(box) }
+    }
+
+    func invalidate() {
+        let state = lock.withLock { current -> (tasks: [Task<Void, Never>], tokens: [NotificationTokenBox]) in
+            let copy = current
+            current.tasks.removeAll()
+            current.tokens.removeAll()
+            return copy
+        }
+        for task in state.tasks {
+            task.cancel()
+        }
+        for box in state.tokens {
+            NotificationCenter.default.removeObserver(box.token)
+        }
+    }
+
+    deinit {
+        invalidate()
+    }
+}
