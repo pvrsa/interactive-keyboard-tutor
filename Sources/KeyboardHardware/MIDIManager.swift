@@ -15,11 +15,15 @@ public final class MIDIManager: MIDIInputProviding, @unchecked Sendable {
 
     @MainActor public var onUIEvent: (@MainActor @Sendable (MIDIEvent) -> Void)?
 
-    private let realtimeHandlerLock = OSAllocatedUnfairLock<(@Sendable (MIDIEvent) -> Void)?>(initialState: nil)
+    private struct RealtimeHandlerBox: Sendable {
+        var handler: (@Sendable (MIDIEvent) -> Void)?
+    }
+
+    private let realtimeHandlerLock = OSAllocatedUnfairLock<RealtimeHandlerBox>(initialState: RealtimeHandlerBox())
 
     public var onRealtimeAudioEvent: (@Sendable (MIDIEvent) -> Void)? {
-        get { realtimeHandlerLock.withLock { $0 } }
-        set { realtimeHandlerLock.withLock { $0 = newValue } }
+        get { realtimeHandlerLock.withLock { $0.handler } }
+        set { realtimeHandlerLock.withLock { $0.handler = newValue } }
     }
 
     // MARK: - Thread-Safe CoreMIDI State
@@ -252,7 +256,7 @@ public final class MIDIManager: MIDIInputProviding, @unchecked Sendable {
 
     @MainActor
     public func injectMockEvent(_ event: MIDIEvent) {
-        let handler = realtimeHandlerLock.withLock { $0 }
+        let handler = realtimeHandlerLock.withLock { $0.handler }
         handler?(event)
         onUIEvent?(event)
     }
@@ -330,7 +334,7 @@ public final class MIDIManager: MIDIInputProviding, @unchecked Sendable {
             rawList.advanced(by: firstPacketOffset).assumingMemoryBound(to: MIDIEventPacket.self)
         )
 
-        let realtimeHandler = realtimeHandlerLock.withLock { $0 }
+        let realtimeHandler = realtimeHandlerLock.withLock { $0.handler }
         var uiBatch: [MIDIEvent] = []
 
         for _ in 0..<numPackets {

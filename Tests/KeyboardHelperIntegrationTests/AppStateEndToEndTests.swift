@@ -14,11 +14,15 @@ private final class MockMIDIInput: MIDIInputProviding, @unchecked Sendable {
     @MainActor var isConnected: Bool = true
     @MainActor var lastError: String?
 
-    private let realtimeCallbackLock = OSAllocatedUnfairLock<(@Sendable (MIDIEvent) -> Void)?>(initialState: nil)
+    private struct CallbackBox: Sendable {
+        var handler: (@Sendable (MIDIEvent) -> Void)?
+    }
+
+    private let realtimeCallbackLock = OSAllocatedUnfairLock<CallbackBox>(initialState: CallbackBox())
 
     var onRealtimeAudioEvent: (@Sendable (MIDIEvent) -> Void)? {
-        get { realtimeCallbackLock.withLock { $0 } }
-        set { realtimeCallbackLock.withLock { $0 = newValue } }
+        get { realtimeCallbackLock.withLock { $0.handler } }
+        set { realtimeCallbackLock.withLock { $0.handler = newValue } }
     }
 
     @MainActor var onUIEvent: (@MainActor @Sendable (MIDIEvent) -> Void)?
@@ -33,7 +37,7 @@ private final class MockMIDIInput: MIDIInputProviding, @unchecked Sendable {
 
     @MainActor
     func injectMockEvent(_ event: MIDIEvent) {
-        realtimeCallbackLock.withLock { $0 }?(event)
+        realtimeCallbackLock.withLock { $0.handler }?(event)
         onUIEvent?(event)
     }
 }
