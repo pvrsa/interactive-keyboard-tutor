@@ -1,0 +1,464 @@
+import Foundation
+import Observation
+
+/// Discrete lifecycle state of `PracticeEngine`.
+public enum PracticeState: String, Codable, Sendable, Hashable {
+    case idle
+    case countingIn
+    case active
+    case completed
+}
+
+/// Real-time `@MainActor @Observable` practice session engine with unified `MetronomeClock`,
+/// early Beat-1 count-in acceptance, discrete beat/miss scheduling, and optional Speed Ladder.
+@MainActor
+@Observable
+public final class PracticeEngine {
+    // MARK: - Observable State
+
+    public private(set) var state: PracticeState = .idle
+    public private(set) var mode: PracticeMode = .warmup
+    public private(set) var currentBpm: Int = 60
+    public private(set) var activeSequence: DrillSequence?
+    public private(set) var currentExerciseIndex: Int = 0
+    public private(set) var totalExercisesCount: Int = 0
+    public private(set) var currentStepIndex: Int = 0
+    public private(set) var stepResults: [StepResult] = []
+    public private(set) var completedResults: [SessionScoreResult] = []
+    public private(set) var lastResult: SessionScoreResult?
+    public private(set) var activeNotes: Set<Int> = []
+    public private(set) var currentBeatSnapshot: BeatSnapshot?
+    public private(set) var speedLadderEnabled: Bool = false
+
+    // MARK: - Private Runtime State
+
+    private let audioEngine: (any AudioEngineControlling)?
+    private var queue: [DrillSequence] = []
+    private var settings: AppSettings = AppSettings()
+    private var passThreshold: Double = 85.0
+    private var autoContinueSpeedLadder: Bool = false
+    private var clock: MetronomeClock?
+    private var pendingAttacks: [AttackSample] = []
+    private var tickerTask: Task<Void, Never>?
+
+    public init(audioEngine: (any AudioEngineControlling)? = nil) {
+        self.audioEngine = audioEngine
+    }
+
+    /// Current expected `DrillStep` while counting in or active.
+    public var currentStep: DrillStep? {
+        guard let seq = activeSequence,
+              currentStepIndex >= 0,
+              currentStepIndex < seq.steps.count else {
+            return nil
+        }
+        return seq.steps[currentStepIndex]
+    }
+
+    /// Starts practice for a single `ExerciseSpec` within a `Lesson`.
+    public func start(
+        lesson: Lesson,
+        exercise: ExerciseSpec,
+        bpm: Int? = nil,
+        mode: PracticeMode = .warmup,
+        settings: AppSettings = AppSettings(),
+        speedLadder: Bool = false,
+        autoContinueSpeedLadder: Bool = false,
+        startHostTime: UInt64? = nil
+    ) {
+        let sequence = DrillGenerator.generate(lessonId: lesson.id, exercise: exercise)
+        start(
+            sequences: [sequence],
+            bpm: bpm ?? exercise.recommendedStartBpm,
+            mode: mode,
+            settings: settings,
+            passThreshold: lesson.passThreshold,
+            speedLadder: speedLadder,
+            autoContinueSpeedLadder: autoContinueSpeedLadder,
+            startHostTime: startHostTime
+        )
+    }
+
+    /// Starts practice across one or more `ExerciseSpec`s within a `Lesson`.
+    public func start(
+        lesson: Lesson,
+        exercises: [ExerciseSpec],
+        bpm: Int? = nil,
+        mode: PracticeMode = .warmup,
+        settings: AppSettings = AppSettings(),
+        speedLadder: Bool = false,
+        autoContinueSpeedLadder: Bool = false,
+        startHostTime: UInt64? = nil
+    ) {
+        let sequences = exercises.map { DrillGenerator.generate(lessonId: lesson.id, exercise: $0) }
+        let startBpm = bpm ?? exercises.first?.recommendedStartBpm ?? 60
+        start(
+            sequences: sequences,
+            bpm: startBpm,
+            mode: mode,
+            settings: settings,
+            passThreshold: lesson.passThreshold,
+            speedLadder: speedLadder,
+            autoContinueSpeedLadder: autoContinueSpeedLadder,
+            startHostTime: startHostTime
+        )
+    }
+
+    /// Starts practice with pre-generated `DrillSequence`s and an optional deterministic `startHostTime`.
+    public func start(
+        sequences: [DrillSequence],
+        bpm: Int? = nil,
+        mode: PracticeMode = .warmup,
+        settings: AppSettings = AppSettings(),
+        passThreshold: Double = 85.0,
+        speedLadder: Bool = false,
+        autoContinueSpeedLadder: Bool = false,
+        startHostTime: UInt64? = nil
+    ) {
+        stop(resetResults: true)
+        guard let first = sequences.first, !first.steps.isEmpty else { return }
+
+        self.queue = sequences
+        self.totalExercisesCount = sequences.count
+        self.currentExerciseIndex = 0
+        self.mode = mode
+        self.settings = settings
+        self.passThreshold = passThreshold
+        self.speedLadderEnabled = speedLadder
+        self.autoContinueSpeedLadder = autoContinueSpeedLadder
+        self.currentBpm = min(max(bpm ?? first.recommendedStartBpm, 20), 300)
+
+        beginSequence(first, startHostTime: startHostTime, scheduleTicker: startHostTime == nil)
+    }
+
+    /// Stops playback, silences metronome/notes, and returns to `.idle`.
+    public func stop(resetResults: Bool = false) {
+        tickerTask?.cancel()
+        tickerTask = nil
+        audioEngine?.stopMetronome()
+        audioEngine?.allNotesOff()
+        clock = nil
+        pendingAttacks.removeAll()
+        state = .idle
+        currentBeatSnapshot = nil
+        if resetResults {
+            completedResults.removeAll()
+            lastResult = nil
+            stepResults.removeAll()
+            currentStepIndex = 0
+        }
+    }
+
+    /// Feeds a live or test `MIDIEvent` into the engine.
+    public func processMIDIEvent(_ event: MIDIEvent) {
+        switch event.kind {
+        case .noteOn(let note, let velocity) where velocity > 0:
+            activeNotes.insert(note)
+        case .noteOn(let note, _):
+            activeNotes.remove(note)
+            return
+        case .noteOff(let note):
+            activeNotes.remove(note)
+            return
+        case .sustainPedal:
+            return
+        }
+
+        guard state == .countingIn || state == .active,
+              let sequence = activeSequence,
+              let clock else {
+            return
+        }
+
+        // Advance any expired steps or pending chord groups up to the event timestamp.
+        tick(atHostTime: event.hostTime)
+
+        guard (state == .countingIn || state == .active),
+              currentStepIndex < sequence.steps.count else {
+            return
+        }
+
+        guard case .noteOn(let note, let velocity) = event.kind, velocity > 0 else {
+            return
+        }
+
+        let attack = AttackSample(
+            midiNote: note,
+            velocity: velocity,
+            timestampSeconds: event.timestampSeconds
+        )
+        handleAttack(attack, in: sequence, clock: clock)
+    }
+
+    /// Advances discrete beat state, expires missed steps, and finalizes timed-out chord groups.
+    public func tick(atHostTime now: UInt64) {
+        guard (state == .countingIn || state == .active),
+              let sequence = activeSequence,
+              let clock else {
+            return
+        }
+
+        let snapshot = clock.beatSnapshot(atHostTime: now)
+        currentBeatSnapshot = snapshot
+
+        if state == .countingIn && !snapshot.isCountingIn && !snapshot.isBeforeStart {
+            state = .active
+        }
+
+        let nowSeconds = HostClock.hostTicksToSeconds(now)
+        let calibrationSeconds = settings.timingCalibrationOffsetMs / 1000.0
+        let groupingWindowSeconds = settings.strictness.chordGroupingWindowMs / 1000.0
+
+        while (state == .countingIn || state == .active),
+              currentStepIndex < sequence.steps.count {
+            let step = sequence.steps[currentStepIndex]
+            let expectedSeconds = HostClock.hostTicksToSeconds(
+                clock.beatHostTime(forBeatOffset: step.beatOffset)
+            )
+            let windows = TimingWindows(bpm: Double(currentBpm), durationBeats: step.durationBeats)
+            let missDeadlineSeconds = expectedSeconds + (windows.missMs / 1000.0)
+
+            // Finalize a pending partial chord once its grouping window expires.
+            if let firstPending = pendingAttacks.first {
+                let firstCalibrated = firstPending.timestampSeconds - calibrationSeconds
+                if (nowSeconds - calibrationSeconds) > min(missDeadlineSeconds, firstCalibrated + groupingWindowSeconds) {
+                    finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                    continue
+                }
+            }
+
+            // Expire rest or unplayed step past its miss deadline.
+            if (nowSeconds - calibrationSeconds) > missDeadlineSeconds {
+                if step.isRest {
+                    finalizeCurrentStep(step: step, attacks: [], expectedSeconds: expectedSeconds)
+                } else {
+                    finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                }
+                continue
+            }
+
+            break
+        }
+    }
+
+    // MARK: - Internal Execution
+
+    private func beginSequence(
+        _ sequence: DrillSequence,
+        startHostTime: UInt64?,
+        scheduleTicker: Bool
+    ) {
+        activeSequence = sequence
+        currentStepIndex = 0
+        stepResults = []
+        pendingAttacks.removeAll()
+
+        let resolvedStart = startHostTime ?? MetronomeClock.scheduledStartHostTime()
+        let countInBars = max(0, min(settings.countInBars, 2))
+        let newClock = MetronomeClock(
+            bpm: Double(currentBpm),
+            timeSignature: sequence.timeSignature,
+            countInBars: countInBars,
+            startHostTime: resolvedStart
+        )
+        self.clock = newClock
+        self.currentBeatSnapshot = newClock.beatSnapshot(atHostTime: resolvedStart)
+        self.state = countInBars > 0 ? .countingIn : .active
+
+        audioEngine?.startMetronome(
+            bpm: Double(currentBpm),
+            beatsPerBar: sequence.timeSignature.beatsPerBar,
+            secondaryAccentBeat: sequence.timeSignature.secondaryAccentBeat,
+            subdivision: settings.metronomeSubdivision,
+            startHostTime: resolvedStart
+        )
+
+        if scheduleTicker {
+            scheduleDiscreteTicker()
+        }
+    }
+
+    private func handleAttack(
+        _ attack: AttackSample,
+        in sequence: DrillSequence,
+        clock: MetronomeClock
+    ) {
+        let calibrationSeconds = settings.timingCalibrationOffsetMs / 1000.0
+        let groupingWindowSeconds = settings.strictness.chordGroupingWindowMs / 1000.0
+
+        while currentStepIndex < sequence.steps.count && (state == .countingIn || state == .active) {
+            let step = sequence.steps[currentStepIndex]
+            let expectedSeconds = HostClock.hostTicksToSeconds(
+                clock.beatHostTime(forBeatOffset: step.beatOffset)
+            )
+            let windows = TimingWindows(bpm: Double(currentBpm), durationBeats: step.durationBeats)
+            let missWindowSeconds = windows.missMs / 1000.0
+            let earliestSeconds = expectedSeconds - missWindowSeconds
+            let latestSeconds = expectedSeconds + missWindowSeconds
+            let calibratedAttack = attack.timestampSeconds - calibrationSeconds
+
+            // Early count-in attacks before Step 0's acceptance boundary are ignored.
+            if calibratedAttack < earliestSeconds {
+                return
+            }
+
+            // Early Beat-1 count-in acceptance boundary transitions into active play.
+            if state == .countingIn && currentStepIndex == 0 && calibratedAttack >= earliestSeconds {
+                state = .active
+            }
+
+            if calibratedAttack > latestSeconds {
+                finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                continue
+            }
+
+            if step.isRest {
+                finalizeCurrentStep(step: step, attacks: [attack], expectedSeconds: expectedSeconds)
+                return
+            }
+
+            if let firstPending = pendingAttacks.first {
+                let firstCalibrated = firstPending.timestampSeconds - calibrationSeconds
+                if calibratedAttack - firstCalibrated > groupingWindowSeconds {
+                    finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                    continue
+                }
+            }
+
+            pendingAttacks.append(attack)
+            let playedSet = Set(pendingAttacks.map(\.midiNote))
+
+            // Early-complete as soon as the grouped chord satisfies the step.
+            if ScoringEngine.matchesPitch(playedNotes: playedSet, for: step) {
+                finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                return
+            }
+
+            // Fail single-note exact steps immediately instead of waiting for the grouping window.
+            if step.expectedMidiNotes.count == 1 && step.matchingMode == .exactMidi {
+                finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                return
+            }
+
+            return
+        }
+    }
+
+    private func finalizeCurrentStep(
+        step: DrillStep,
+        attacks: [AttackSample],
+        expectedSeconds: TimeInterval
+    ) {
+        let result = ScoringEngine.evaluateStep(
+            step,
+            playedAttacks: attacks,
+            expectedBeatSeconds: expectedSeconds,
+            bpm: Double(currentBpm),
+            timingCalibrationOffsetMs: settings.timingCalibrationOffsetMs
+        )
+        stepResults.append(result)
+        pendingAttacks.removeAll()
+        currentStepIndex += 1
+
+        if let sequence = activeSequence, currentStepIndex >= sequence.steps.count {
+            finishCurrentSequence(sequence)
+        }
+    }
+
+    private func finishCurrentSequence(_ sequence: DrillSequence) {
+        let durationSeconds = sequence.totalBeats * (60.0 / Double(max(currentBpm, 20)))
+        let sessionResult = ScoringEngine.aggregateSession(
+            sequence: sequence,
+            stepResults: stepResults,
+            bpm: currentBpm,
+            passThreshold: passThreshold,
+            durationSeconds: durationSeconds
+        )
+        lastResult = sessionResult
+        completedResults.append(sessionResult)
+
+        // Advance to next queued exercise if running a multi-exercise selection.
+        if currentExerciseIndex + 1 < queue.count {
+            currentExerciseIndex += 1
+            let nextSeq = queue[currentExerciseIndex]
+            let nextStart = MetronomeClock.scheduledStartHostTime()
+            beginSequence(nextSeq, startHostTime: nextStart, scheduleTicker: tickerTask != nil)
+            return
+        }
+
+        // Handle Speed Ladder (+5 BPM per clean rep up to targetBpm).
+        if speedLadderEnabled &&
+            sessionResult.overallScore >= passThreshold &&
+            currentBpm < sequence.targetBpm {
+            let nextBpm = min(currentBpm + 5, sequence.targetBpm)
+            currentBpm = nextBpm
+
+            if autoContinueSpeedLadder {
+                audioEngine?.updateMetronome(
+                    bpm: Double(nextBpm),
+                    beatsPerBar: sequence.timeSignature.beatsPerBar,
+                    secondaryAccentBeat: sequence.timeSignature.secondaryAccentBeat,
+                    subdivision: settings.metronomeSubdivision
+                )
+                let nextStart = MetronomeClock.scheduledStartHostTime()
+                beginSequence(sequence, startHostTime: nextStart, scheduleTicker: tickerTask != nil)
+                return
+            }
+        }
+
+        tickerTask?.cancel()
+        tickerTask = nil
+        audioEngine?.stopMetronome()
+        state = .completed
+    }
+
+    private func scheduleDiscreteTicker() {
+        tickerTask?.cancel()
+        tickerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let now = HostClock.nowHostTime()
+                self.tick(atHostTime: now)
+
+                guard (self.state == .countingIn || self.state == .active),
+                      let nextWakeHost = self.nextDiscreteWakeHostTime(after: now) else {
+                    return
+                }
+
+                let waitTicks = nextWakeHost > now ? nextWakeHost - now : 0
+                let waitSeconds = max(0.002, HostClock.hostTicksToSeconds(waitTicks))
+                let nanos = UInt64(waitSeconds * 1_000_000_000.0)
+                try? await Task.sleep(nanoseconds: nanos)
+            }
+        }
+    }
+
+    private func nextDiscreteWakeHostTime(after now: UInt64) -> UInt64? {
+        guard let sequence = activeSequence, let clock else { return nil }
+        let snapshot = clock.beatSnapshot(atHostTime: now)
+        let nextWholeBeat = floor(snapshot.sessionBeat + 1e-6) + 1.0
+        var candidate = clock.sessionBeatHostTime(forSessionBeat: nextWholeBeat)
+
+        if currentStepIndex < sequence.steps.count {
+            let step = sequence.steps[currentStepIndex]
+            let stepHost = clock.beatHostTime(forBeatOffset: step.beatOffset)
+            let windows = TimingWindows(bpm: Double(currentBpm), durationBeats: step.durationBeats)
+            let calibrationTicks = HostClock.secondsToHostTicks(max(0, settings.timingCalibrationOffsetMs / 1000.0))
+            let missTicks = HostClock.secondsToHostTicks(windows.missMs / 1000.0)
+            let stepMissDeadline = stepHost &+ missTicks &+ calibrationTicks
+            if stepMissDeadline > now && stepMissDeadline < candidate {
+                candidate = stepMissDeadline
+            }
+
+            if let firstPending = pendingAttacks.first {
+                let groupWindowSeconds = settings.strictness.chordGroupingWindowMs / 1000.0
+                let groupDeadlineHost = HostClock.secondsToHostTicks(firstPending.timestampSeconds + groupWindowSeconds)
+                if groupDeadlineHost > now && groupDeadlineHost < candidate {
+                    candidate = groupDeadlineHost
+                }
+            }
+        }
+
+        return candidate
+    }
+}
