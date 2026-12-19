@@ -45,6 +45,9 @@ public final class PracticeEngine {
         self.audioEngine = audioEngine
     }
 
+    /// Read-only access to the live `MetronomeClock` for 60fps `TimelineView` rendering without reconstruction drift.
+    public var activeClock: MetronomeClock? { clock }
+
     /// Current expected `DrillStep` while counting in or active.
     public var currentStep: DrillStep? {
         guard let seq = activeSequence,

@@ -276,6 +276,11 @@ public final class SynthAudioState: @unchecked Sendable {
 
         // 4. Sample-accurate DSP loop (zero locks, zero heap allocations, zero ARC).
         let invSampleRate = 1.0 / sampleRate
+        let attackRate = invSampleRate / 0.004   // 4 ms attack
+        let decayCoef = exp(-invSampleRate / 0.45)
+        let releaseCoef = exp(-invSampleRate / 0.12)
+        let sustainDecayCoef = exp(-invSampleRate / 3.5)
+        let ticksPerSample = HostClock.secondsToHostTicks(invSampleRate)
         let synthGain = settings.synthEnabled ? Double(settings.synthVolume) : 0.0
         let metroGain = settings.metronomeEnabled ? Double(settings.metronomeVolume) : 0.0
 
@@ -302,16 +307,28 @@ public final class SynthAudioState: @unchecked Sendable {
 
             // Polyphonic electric-piano additive/FM tine synthesis.
             if synthGain > 0.0 {
-                let synthSample = renderSynthSample(invSampleRate: invSampleRate) * synthGain
+                let synthSample = renderSynthSample(
+                    invSampleRate: invSampleRate,
+                    attackRate: attackRate,
+                    decayCoef: decayCoef,
+                    releaseCoef: releaseCoef,
+                    sustainDecayCoef: sustainDecayCoef
+                ) * synthGain
                 mixL += synthSample
                 mixR += synthSample
             } else {
-                advanceSynthEnvelopesOnly(invSampleRate: invSampleRate)
+                advanceSynthEnvelopesOnly(
+                    invSampleRate: invSampleRate,
+                    attackRate: attackRate,
+                    decayCoef: decayCoef,
+                    releaseCoef: releaseCoef,
+                    sustainDecayCoef: sustainDecayCoef
+                )
             }
 
             // Sample-index-accurate metronome click generator.
             if settings.isMetronomeRunning {
-                let frameHostTime = bufferStartHostTime &+ HostClock.secondsToHostTicks(Double(frame) * invSampleRate)
+                let frameHostTime = bufferStartHostTime &+ (UInt64(frame) &* ticksPerSample)
                 if frameHostTime >= settings.startHostTime {
                     let elapsedSeconds = HostClock.hostTicksToSeconds(frameHostTime - settings.startHostTime)
                     let stepFloat = elapsedSeconds / secondsPerStep
@@ -462,14 +479,26 @@ public final class SynthAudioState: @unchecked Sendable {
 
     // MARK: - Electric-Piano Additive / FM Tine DSP
 
-    private func renderSynthSample(invSampleRate: Double) -> Double {
+    private func renderSynthSample(
+        invSampleRate: Double,
+        attackRate: Double,
+        decayCoef: Double,
+        releaseCoef: Double,
+        sustainDecayCoef: Double
+    ) -> Double {
         let twoPi = 2.0 * Double.pi
         var sum = 0.0
 
         for i in 0..<Self.maxVoices {
             guard voices[i].isActive else { continue }
 
-            advanceEnvelope(voiceIndex: i, invSampleRate: invSampleRate)
+            advanceEnvelope(
+                voiceIndex: i,
+                attackRate: attackRate,
+                decayCoef: decayCoef,
+                releaseCoef: releaseCoef,
+                sustainDecayCoef: sustainDecayCoef
+            )
             guard voices[i].isActive else { continue }
 
             let f0 = voices[i].frequency
@@ -501,18 +530,33 @@ public final class SynthAudioState: @unchecked Sendable {
         return sum
     }
 
-    private func advanceSynthEnvelopesOnly(invSampleRate: Double) {
+    private func advanceSynthEnvelopesOnly(
+        invSampleRate: Double,
+        attackRate: Double,
+        decayCoef: Double,
+        releaseCoef: Double,
+        sustainDecayCoef: Double
+    ) {
         for i in 0..<Self.maxVoices where voices[i].isActive {
-            advanceEnvelope(voiceIndex: i, invSampleRate: invSampleRate)
+            advanceEnvelope(
+                voiceIndex: i,
+                attackRate: attackRate,
+                decayCoef: decayCoef,
+                releaseCoef: releaseCoef,
+                sustainDecayCoef: sustainDecayCoef
+            )
             voices[i].timeSinceTrigger += invSampleRate
         }
     }
 
-    private func advanceEnvelope(voiceIndex i: Int, invSampleRate: Double) {
-        let attackRate = invSampleRate / 0.004   // 4 ms attack
-        let decayCoef = exp(-invSampleRate / 0.45)
+    private func advanceEnvelope(
+        voiceIndex i: Int,
+        attackRate: Double,
+        decayCoef: Double,
+        releaseCoef: Double,
+        sustainDecayCoef: Double
+    ) {
         let sustainTarget = 0.35
-        let releaseCoef = exp(-invSampleRate / 0.12)
 
         switch voices[i].envStage {
         case .idle:
@@ -531,7 +575,7 @@ public final class SynthAudioState: @unchecked Sendable {
             }
         case .sustain:
             // Gentle natural piano string/tine decay while held.
-            voices[i].envLevel *= exp(-invSampleRate / 3.5)
+            voices[i].envLevel *= sustainDecayCoef
             if voices[i].envLevel < 1e-4 {
                 voices[i].envLevel = 0.0
                 voices[i].envStage = .idle

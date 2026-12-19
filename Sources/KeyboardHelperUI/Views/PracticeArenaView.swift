@@ -190,6 +190,8 @@ public struct PracticeArenaView: View {
                 }
             }
 
+            let resultsByIndex = Dictionary(uniqueKeysWithValues: engine.stepResults.map { ($0.stepIndex, $0) })
+
             if let clock = appState.activeMetronomeClock, appState.isPracticeRunning {
                 TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { _ in
                     let snap = clock.beatSnapshot(atHostTime: HostClock.nowHostTime())
@@ -197,7 +199,7 @@ public struct PracticeArenaView: View {
                         sequence: sequence,
                         drillBeat: snap.drillBeat,
                         currentStepIndex: engine.currentStepIndex,
-                        stepResults: engine.stepResults
+                        resultsByIndex: resultsByIndex
                     )
                 }
                 .frame(height: 112)
@@ -206,7 +208,7 @@ public struct PracticeArenaView: View {
                     sequence: sequence,
                     drillBeat: engine.state == .completed ? sequence.totalBeats : 0.0,
                     currentStepIndex: engine.state == .completed ? sequence.steps.count : 0,
-                    stepResults: engine.stepResults
+                    resultsByIndex: resultsByIndex
                 )
                 .frame(height: 112)
             }
@@ -217,7 +219,7 @@ public struct PracticeArenaView: View {
         sequence: DrillSequence,
         drillBeat: Double,
         currentStepIndex: Int,
-        stepResults: [StepResult]
+        resultsByIndex: [Int: StepResult]
     ) -> some View {
         Canvas { context, size in
             let playheadX: CGFloat = min(130, size.width * 0.18)
@@ -250,8 +252,6 @@ public struct PracticeArenaView: View {
             }
 
             // DrillStep cards (active + 2-3+ lookahead targets)
-            let resultsByIndex = Dictionary(uniqueKeysWithValues: stepResults.map { ($0.stepIndex, $0) })
-
             for step in sequence.steps {
                 let startX = playheadX + CGFloat(step.beatOffset - drillBeat) * pixelsPerBeat
                 let width = max(44, CGFloat(step.durationBeats) * pixelsPerBeat - 6)

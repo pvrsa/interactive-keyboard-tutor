@@ -49,6 +49,7 @@ public final class AppState {
     public private(set) var timeSignature: TimeSignature
     public var speedLadderEnabled: Bool = false
     public private(set) var customDrillSequence: DrillSequence?
+    private var cachedPreviewSequence: DrillSequence?
 
     // MARK: - Live Discrete MIDI / QWERTY State
 
@@ -117,6 +118,9 @@ public final class AppState {
         self.selectedDestination = .lesson(initialLessonId)
         self.bpm = Self.clampBpm(initialExercise?.recommendedStartBpm ?? 80)
         self.timeSignature = initialExercise?.timeSignature ?? .fourFour
+        if let initialExercise {
+            self.cachedPreviewSequence = DrillGenerator.generate(lessonId: initialLessonId, exercise: initialExercise)
+        }
 
         self.practiceEngine = PracticeEngine(audioEngine: audioEngine)
         self.examplePlayer = ExamplePlayer(audioEngine: audioEngine)
@@ -175,6 +179,11 @@ public final class AppState {
         if let customDrillSequence {
             return customDrillSequence
         }
+        if let cached = cachedPreviewSequence,
+           cached.lessonId == currentLesson.id,
+           cached.exerciseId == currentExercise.id {
+            return cached
+        }
         return DrillGenerator.generate(lessonId: currentLesson.id, exercise: currentExercise)
     }
 
@@ -190,47 +199,17 @@ public final class AppState {
         !qwertyModeEnabled && !isSettingsActive && !isModalOpen
     }
 
-    /// Reconstructs the active `MetronomeClock` for direct `TimelineView` / `Canvas` evaluation
-    /// without 60fps `@Observable` updates.
+    /// Returns the live `MetronomeClock` directly for `TimelineView` / `Canvas` evaluation
+    /// without reconstruction drift or 60fps `@Observable` updates.
     public var activeMetronomeClock: MetronomeClock? {
         if practiceEngine.state == .countingIn || practiceEngine.state == .active,
-           let snapshot = practiceEngine.currentBeatSnapshot {
-            let sig = practiceEngine.activeSequence?.timeSignature ?? timeSignature
-            return Self.reconstructClock(
-                from: snapshot,
-                bpm: practiceEngine.currentBpm,
-                timeSignature: sig,
-                countInBars: userProgress.settings.countInBars
-            )
+           let clock = practiceEngine.activeClock {
+            return clock
         }
         if isFreePlayMetronomeRunning {
             return freePlayMetronomeClock
         }
         return nil
-    }
-
-    public static func reconstructClock(
-        from snapshot: BeatSnapshot,
-        bpm: Int,
-        timeSignature: TimeSignature,
-        countInBars: Int
-    ) -> MetronomeClock {
-        let clampedBpm = Double(min(max(bpm, 20), 300))
-        let secondsPerBeat = 60.0 / clampedBpm
-        let elapsedAtSnap = snapshot.sessionBeat * secondsPerBeat
-        let startHost: UInt64
-        if elapsedAtSnap >= 0 {
-            let ticks = HostClock.secondsToHostTicks(elapsedAtSnap)
-            startHost = snapshot.hostTime > ticks ? snapshot.hostTime - ticks : 0
-        } else {
-            startHost = snapshot.hostTime &+ HostClock.secondsToHostTicks(-elapsedAtSnap)
-        }
-        return MetronomeClock(
-            bpm: clampedBpm,
-            timeSignature: timeSignature,
-            countInBars: countInBars,
-            startHostTime: startHost
-        )
     }
 
     // MARK: - Navigation & Selection
@@ -256,9 +235,10 @@ public final class AppState {
         guard !exercises.isEmpty else { return }
         let clamped = min(max(0, index), exercises.count - 1)
         stopPracticeAndSilence(resetResults: true)
-        selectedExerciseIndex = clamped
-        customDrillSequence = nil
+        self.selectedExerciseIndex = clamped
+        self.customDrillSequence = nil
         let spec = exercises[clamped]
+        self.cachedPreviewSequence = DrillGenerator.generate(lessonId: currentLesson.id, exercise: spec)
         bpm = Self.clampBpm(spec.recommendedStartBpm)
         timeSignature = spec.timeSignature
     }
@@ -525,12 +505,7 @@ public final class AppState {
 
         let midiNote = min(max(60 + qwertyOctaveOffset * 12 + semitone, 0), 127)
         activeQwertyKeys[key] = midiNote
-        let event = MIDIEvent(
-            kind: .noteOn(note: midiNote, velocity: 96),
-            channel: 0,
-            hostTime: HostClock.nowHostTime()
-        )
-        midiInput.injectMockEvent(event)
+        emitMockMIDI(note: midiNote, velocity: 96)
         return true
     }
 
@@ -540,33 +515,16 @@ public final class AppState {
         guard let midiNote = activeQwertyKeys.removeValue(forKey: key) else {
             return qwertyModeEnabled && (Self.qwertySemitoneMap[key] != nil || key == "z" || key == "x")
         }
-        let event = MIDIEvent(
-            kind: .noteOff(note: midiNote),
-            channel: 0,
-            hostTime: HostClock.nowHostTime()
-        )
-        midiInput.injectMockEvent(event)
+        emitMockMIDI(note: midiNote, velocity: nil)
         return true
     }
 
     public func injectVirtualKeyDown(_ midiNote: Int, velocity: UInt8 = 90) {
-        let clamped = min(max(midiNote, 0), 127)
-        let event = MIDIEvent(
-            kind: .noteOn(note: clamped, velocity: velocity),
-            channel: 0,
-            hostTime: HostClock.nowHostTime()
-        )
-        midiInput.injectMockEvent(event)
+        emitMockMIDI(note: midiNote, velocity: velocity)
     }
 
     public func injectVirtualKeyUp(_ midiNote: Int) {
-        let clamped = min(max(midiNote, 0), 127)
-        let event = MIDIEvent(
-            kind: .noteOff(note: clamped),
-            channel: 0,
-            hostTime: HostClock.nowHostTime()
-        )
-        midiInput.injectMockEvent(event)
+        emitMockMIDI(note: midiNote, velocity: nil)
     }
 
     // MARK: - Settings & Progress Persistence
@@ -641,9 +599,18 @@ public final class AppState {
 
         if !exercises.isEmpty {
             let spec = exercises[clampedIndex]
+            cachedPreviewSequence = DrillGenerator.generate(lessonId: lessonId, exercise: spec)
             bpm = Self.clampBpm(spec.recommendedStartBpm)
             timeSignature = spec.timeSignature
+        } else {
+            cachedPreviewSequence = nil
         }
+    }
+
+    private func emitMockMIDI(note: Int, velocity: UInt8?, hostTime: UInt64 = HostClock.nowHostTime()) {
+        let clamped = min(max(note, 0), 127)
+        let kind: MIDIEventKind = velocity.map { .noteOn(note: clamped, velocity: $0) } ?? .noteOff(note: clamped)
+        midiInput.injectMockEvent(MIDIEvent(kind: kind, channel: 0, hostTime: hostTime))
     }
 
     private func stopPracticeAndSilence(resetResults: Bool) {
@@ -662,8 +629,7 @@ public final class AppState {
         activeQwertyKeys.removeAll()
         let now = HostClock.nowHostTime()
         for note in notes {
-            let event = MIDIEvent(kind: .noteOff(note: note), channel: 0, hostTime: now)
-            midiInput.injectMockEvent(event)
+            emitMockMIDI(note: note, velocity: nil, hostTime: now)
         }
     }
 
