@@ -375,12 +375,14 @@ public final class PracticeEngine {
 
             // Early-complete as soon as the grouped chord satisfies the step.
             if ScoringEngine.matchesPitch(playedNotes: playedSet, for: step) {
+                triggerAutoAccompanimentIfNeeded(for: step, atHostTime: attackHostTime(from: attack))
                 finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
                 return
             }
 
             // Fail single-note exact steps immediately instead of waiting for the grouping window.
             if step.expectedMidiNotes.count == 1 && step.matchingMode == .exactMidi {
+                triggerAutoAccompanimentIfNeeded(for: step, atHostTime: attackHostTime(from: attack))
                 finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
                 return
             }
@@ -515,6 +517,20 @@ public final class PracticeEngine {
     }
 
     // MARK: - Hand-Split Play-Along Helpers
+
+    private func attackHostTime(from attack: AttackSample) -> UInt64 {
+        HostClock.secondsToHostTicks(attack.timestampSeconds)
+    }
+
+    private func triggerAutoAccompanimentIfNeeded(for step: DrillStep, atHostTime hostTime: UInt64) {
+        guard handPracticeMode != .bothHands,
+              !autoPlayedStepIndices.contains(step.index) else { return }
+        let (_, autoNotes) = step.splitNotes(for: handPracticeMode)
+        if !autoNotes.isEmpty {
+            triggerAutoNotes(autoNotes, atHostTime: hostTime)
+        }
+        autoPlayedStepIndices.insert(step.index)
+    }
 
     private func triggerAutoNotes(_ notes: Set<Int>, atHostTime hostTime: UInt64) {
         releaseAutoNotes(atHostTime: hostTime)

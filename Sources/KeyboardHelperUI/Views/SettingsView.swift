@@ -125,7 +125,6 @@ public struct SettingsView: View {
                 }
 
                 Button(role: .destructive) {
-                    appState.isModalOpen = true
                     showResetConfirmation = true
                 } label: {
                     Label("Reset All Progress", systemImage: "trash")

@@ -164,6 +164,7 @@ public struct TopTransportBar: View {
                 .multilineTextAlignment(.center)
                 .onSubmit {
                     appState.setBpm(bpmDraft)
+                    bpmDraft = appState.bpm
                 }
 
                 Stepper(

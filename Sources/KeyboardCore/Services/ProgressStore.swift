@@ -31,12 +31,8 @@ public final class ProgressStore: Sendable {
             let data = try Data(contentsOf: fileURL)
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            let decoded = try decoder.decode(UserProgress.self, from: data)
-            if decoded.schemaVersion > UserProgress.currentSchemaVersion {
-                // Preserve fields decoded from newer minor payloads while normalizing schemaVersion if needed.
-                return decoded
-            }
-            return decoded
+            // Return decoded payload cleanly across minor schema additions.
+            return try decoder.decode(UserProgress.self, from: data)
         } catch {
             backupCorruptFile()
             return UserProgress()

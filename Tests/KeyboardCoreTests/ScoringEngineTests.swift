@@ -218,4 +218,27 @@ struct ScoringEngineTests {
         #expect(intruded.passed == false)
         #expect(intruded.rating == .wrongPitch)
     }
+
+    @Test("Partial-credit overlap uses pitch classes for non-exact chord matching modes")
+    func pitchClassPartialCredit() {
+        let step = DrillStep(
+            index: 0,
+            beatOffset: 0,
+            durationBeats: 2.0,
+            expectedSpelledPitches: [
+                SpelledPitch(letter: .c, octave: 4),
+                SpelledPitch(letter: .e, octave: 4),
+                SpelledPitch(letter: .g, octave: 4)
+            ],
+            expectedMidiNotes: [60, 64, 67],
+            expectedPitchClasses: [.c, .e, .g],
+            matchingMode: .pitchClassSet,
+            label: "C Major"
+        )
+        // Played one octave lower (C3-E3-G3) plus 1 wrong note (F#3): 3 matching PCs out of 4 union PCs = 0.75.
+        let attacks = [48, 52, 55, 54].map { AttackSample(midiNote: $0, velocity: 90, timestampSeconds: 1.0) }
+        let result = ScoringEngine.evaluateStep(step, playedAttacks: attacks, expectedBeatSeconds: 1.0, bpm: 60)
+        #expect(result.pitchMatched == false)
+        #expect(abs(result.pitchAccuracy - 0.75) < 0.001)
+    }
 }

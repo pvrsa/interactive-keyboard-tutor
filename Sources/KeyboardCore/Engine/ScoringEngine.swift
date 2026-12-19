@@ -254,12 +254,19 @@ public enum ScoringEngine: Sendable {
 
         guard pitchMatched else {
             let accuracy: Double
-            if step.expectedMidiNotes.count > 1 {
-                let overlap = step.expectedMidiNotes.intersection(playedNotes).count
-                let unionCount = step.expectedMidiNotes.union(playedNotes).count
-                accuracy = unionCount > 0 ? Double(overlap) / Double(unionCount) : 0.0
+            if step.matchingMode == .exactMidi {
+                if step.expectedMidiNotes.count > 1 {
+                    let overlap = step.expectedMidiNotes.intersection(playedNotes).count
+                    let unionCount = step.expectedMidiNotes.union(playedNotes).count
+                    accuracy = unionCount > 0 ? Double(overlap) / Double(unionCount) : 0.0
+                } else {
+                    accuracy = 0.0
+                }
             } else {
-                accuracy = 0.0
+                let playedPCs = Set(playedNotes.map { PitchClass(midiNote: $0) })
+                let overlap = step.expectedPitchClasses.intersection(playedPCs).count
+                let unionCount = step.expectedPitchClasses.union(playedPCs).count
+                accuracy = unionCount > 0 ? Double(overlap) / Double(unionCount) : 0.0
             }
             return StepResult(
                 stepIndex: step.index,
