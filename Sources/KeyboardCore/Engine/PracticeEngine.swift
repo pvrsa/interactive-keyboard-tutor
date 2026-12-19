@@ -265,19 +265,31 @@ public final class PracticeEngine {
             if let firstPending = pendingAttacks.first {
                 let firstCalibrated = firstPending.timestampSeconds - calibrationSeconds
                 if (nowSeconds - calibrationSeconds) > min(missDeadlineSeconds, firstCalibrated + groupingWindowSeconds) {
-                    finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                    if mode == .warmup && !step.isRest {
+                        // In Warmup (wait-for-note) mode, discard the incomplete roll and stay on this step.
+                        pendingAttacks.removeAll()
+                        break
+                    }
+                    if finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds) {
+                        return
+                    }
                     continue
                 }
             }
 
-            // Expire rest or unplayed step past its miss deadline.
+            // Expire rest or unplayed step past its miss deadline (Exam mode or rests only).
             if (nowSeconds - calibrationSeconds) > missDeadlineSeconds {
                 if step.isRest {
-                    finalizeCurrentStep(step: step, attacks: [], expectedSeconds: expectedSeconds)
-                } else {
-                    finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                    if finalizeCurrentStep(step: step, attacks: [], expectedSeconds: expectedSeconds) {
+                        return
+                    }
+                    continue
+                } else if mode == .exam {
+                    if finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds) {
+                        return
+                    }
+                    continue
                 }
-                continue
             }
 
             break
@@ -352,21 +364,30 @@ public final class PracticeEngine {
                 state = .active
             }
 
-            if calibratedAttack > latestSeconds {
-                finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+            if calibratedAttack > latestSeconds && (mode == .exam || step.isRest) {
+                if finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds) {
+                    return
+                }
                 continue
             }
 
             if step.isRest {
-                finalizeCurrentStep(step: step, attacks: [attack], expectedSeconds: expectedSeconds)
+                _ = finalizeCurrentStep(step: step, attacks: [attack], expectedSeconds: expectedSeconds)
                 return
             }
 
             if let firstPending = pendingAttacks.first {
                 let firstCalibrated = firstPending.timestampSeconds - calibrationSeconds
                 if calibratedAttack - firstCalibrated > groupingWindowSeconds {
-                    finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
-                    continue
+                    if mode == .warmup {
+                        // Reset the incomplete attempt and start a fresh chord group for this step.
+                        pendingAttacks.removeAll()
+                    } else {
+                        if finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds) {
+                            return
+                        }
+                        continue
+                    }
                 }
             }
 
@@ -376,26 +397,46 @@ public final class PracticeEngine {
             // Early-complete as soon as the grouped chord satisfies the step.
             if ScoringEngine.matchesPitch(playedNotes: playedSet, for: step) {
                 triggerAutoAccompanimentIfNeeded(for: step, atHostTime: attackHostTime(from: attack))
-                finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                _ = finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
                 return
             }
 
-            // Fail single-note exact steps immediately instead of waiting for the grouping window.
+            // Fail single-note exact steps immediately in Exam mode; in Warmup mode clear and wait for the right note.
             if step.expectedMidiNotes.count == 1 && step.matchingMode == .exactMidi {
+                if mode == .warmup {
+                    pendingAttacks.removeAll()
+                    return
+                }
                 triggerAutoAccompanimentIfNeeded(for: step, atHostTime: attackHostTime(from: attack))
-                finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
+                _ = finalizeCurrentStep(step: step, attacks: pendingAttacks, expectedSeconds: expectedSeconds)
                 return
+            }
+
+            // In Warmup mode, if a multi-note attempt already includes a wrong pitch, clear it so the player can retry cleanly.
+            if mode == .warmup {
+                let isValidSubset: Bool
+                switch step.matchingMode {
+                case .exactMidi:
+                    isValidSubset = playedSet.isSubset(of: step.expectedMidiNotes)
+                case .pitchClassSet, .voicedChordWithBass, .tightRegisterWindow:
+                    let playedPCs = Set(playedSet.map { PitchClass(midiNote: $0) })
+                    isValidSubset = playedPCs.isSubset(of: step.expectedPitchClasses)
+                }
+                if !isValidSubset {
+                    pendingAttacks.removeAll()
+                }
             }
 
             return
         }
     }
 
+    /// Returns `true` if finalizing this step completed/restarted the sequence so callers must exit their loop.
     private func finalizeCurrentStep(
         step: DrillStep,
         attacks: [AttackSample],
         expectedSeconds: TimeInterval
-    ) {
+    ) -> Bool {
         let result = ScoringEngine.evaluateStep(
             step,
             playedAttacks: attacks,
@@ -409,7 +450,9 @@ public final class PracticeEngine {
 
         if let sequence = activeSequence, currentStepIndex >= sequence.steps.count {
             finishCurrentSequence(sequence)
+            return true
         }
+        return false
     }
 
     private func finishCurrentSequence(_ sequence: DrillSequence) {
@@ -433,21 +476,14 @@ public final class PracticeEngine {
             return
         }
 
-        // Handle A-B bar loop playback until stopped.
-        if loopEnabled && !speedLadderEnabled {
-            let nextStart = MetronomeClock.scheduledStartHostTime()
-            beginSequence(sequence, startHostTime: nextStart, scheduleTicker: tickerTask != nil)
-            return
-        }
-
-        // Handle Speed Ladder (+5 BPM per clean rep up to targetBpm).
+        // Handle Speed Ladder (+5 BPM per clean rep up to targetBpm), unified with A-B bar looping.
         if speedLadderEnabled &&
             sessionResult.overallScore >= passThreshold &&
             currentBpm < sequence.targetBpm {
             let nextBpm = min(currentBpm + 5, sequence.targetBpm)
             currentBpm = nextBpm
 
-            if autoContinueSpeedLadder {
+            if loopEnabled || autoContinueSpeedLadder {
                 audioEngine?.updateMetronome(
                     bpm: Double(nextBpm),
                     beatsPerBar: sequence.timeSignature.beatsPerBar,
@@ -458,6 +494,11 @@ public final class PracticeEngine {
                 beginSequence(sequence, startHostTime: nextStart, scheduleTicker: tickerTask != nil)
                 return
             }
+        } else if loopEnabled {
+            // Keep looping at currentBpm (below pass threshold, already at targetBpm, or Speed Ladder off).
+            let nextStart = MetronomeClock.scheduledStartHostTime()
+            beginSequence(sequence, startHostTime: nextStart, scheduleTicker: tickerTask != nil)
+            return
         }
 
         tickerTask?.cancel()

@@ -27,6 +27,9 @@ public struct SidebarView: View {
                 Label("Free Play", systemImage: "pianokeys")
                     .tag(SidebarDestination.freePlay)
 
+                Label("Flashcards", systemImage: "rectangle.on.rectangle.angled")
+                    .tag(SidebarDestination.flashcards)
+
                 Label("Settings", systemImage: "gearshape")
                     .tag(SidebarDestination.settings)
             }

@@ -484,4 +484,83 @@ struct AppStateEndToEndTests {
         #expect(appState.loopBarStart == 1)
         #expect(appState.loopBarEnd == appState.currentBaseSequence.barCount)
     }
+
+    @Test("Live transposition through AppState shifts graded notes and resets on lesson switch")
+    func liveTranspositionThroughAppState() {
+        let (store, cleanupDir) = makeTempStore()
+        defer { try? FileManager.default.removeItem(at: cleanupDir) }
+
+        let midi = MockMIDIInput()
+        let audio = MockAudioEngine()
+        let appState = AppState(
+            midiInput: midi,
+            audioEngine: audio,
+            progressStore: store,
+            observeLifecycleNotifications: false
+        )
+
+        appState.selectLesson(id: "m1-l1", exerciseIndex: 0)
+        appState.updateSettings { $0.countInBars = 0 }
+        let originalFirstNotes = appState.currentBaseSequence.steps[0].expectedMidiNotes
+
+        appState.setTransposeSemitones(2)
+        let transposedFirstNotes = appState.currentBaseSequence.steps[0].expectedMidiNotes
+        #expect(transposedFirstNotes == Set(originalFirstNotes.map { $0 + 2 }))
+        appState.setBpm(appState.currentBaseSequence.targetBpm)
+
+        let startHost = HostClock.secondsToHostTicks(8000.0)
+        appState.startPractice(startHostTime: startHost)
+        let seq = appState.currentSequenceForDisplay
+        playSequence(seq, bpm: appState.bpm, countInBars: 0, startHost: startHost, midiInput: midi)
+
+        #expect(appState.practiceEngine.state == .completed)
+        #expect(appState.practiceEngine.lastResult?.overallScore == 100.0)
+        #expect(appState.practiceEngine.lastResult?.passed == true)
+
+        // Switching lesson resets transpose back to 0.
+        appState.selectLesson(id: "m2-l1")
+        #expect(appState.transposeSemitones == 0)
+    }
+
+    @Test("Flashcard drill via AppState grades MIDI chords and ignores note-off lifts")
+    func flashcardDrillThroughAppState() {
+        let (store, cleanupDir) = makeTempStore()
+        defer { try? FileManager.default.removeItem(at: cleanupDir) }
+
+        let midi = MockMIDIInput()
+        let audio = MockAudioEngine()
+        let appState = AppState(
+            midiInput: midi,
+            audioEngine: audio,
+            progressStore: store,
+            observeLifecycleNotifications: false
+        )
+
+        appState.selectDestination(.flashcards)
+        appState.flashcardEngine.category = .triads
+        appState.flashcardEngine.order = .chromatic
+        appState.flashcardEngine.selectedKey = .c
+
+        let startHost = HostClock.secondsToHostTicks(9000.0)
+        appState.startFlashcards(atHostTime: startHost)
+        #expect(appState.flashcardEngine.isRunning == true)
+
+        let prompt = appState.flashcardEngine.currentPrompt!
+        let chordNotes = prompt.targetMidiNotes.sorted()
+        let hitHost = startHost &+ HostClock.secondsToHostTicks(0.4)
+        for note in chordNotes {
+            midi.injectMockEvent(MIDIEvent(kind: .noteOn(note: note, velocity: 90), hostTime: hitHost))
+        }
+
+        #expect(appState.flashcardEngine.correctCount == 1)
+        #expect(appState.flashcardEngine.totalAttempts == 1)
+        #expect(appState.flashcardEngine.currentStreak == 1)
+
+        // Lifting keys from the previous chord must NOT trigger a false wrong answer for the next card.
+        for note in chordNotes {
+            midi.injectMockEvent(MIDIEvent(kind: .noteOff(note: note), hostTime: hitHost &+ HostClock.secondsToHostTicks(0.05)))
+        }
+        #expect(appState.flashcardEngine.totalAttempts == 1)
+        #expect(appState.flashcardEngine.currentStreak == 1)
+    }
 }

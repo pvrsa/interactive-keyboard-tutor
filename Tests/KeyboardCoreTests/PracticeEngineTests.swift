@@ -324,4 +324,122 @@ struct PracticeEngineTests {
         #expect(engine.state == .active)
         #expect(engine.currentStepIndex == 0)
     }
+
+    @Test("Combined Speed Ladder and Loop bumps on pass, holds on fail, and loops at targetBpm")
+    func combinedSpeedLadderAndLoop() {
+        let engine = PracticeEngine()
+        let step0 = DrillStep(
+            index: 0,
+            beatOffset: 0.0,
+            durationBeats: 1.0,
+            expectedSpelledPitches: [SpelledPitch(letter: .c, octave: 4)],
+            expectedMidiNotes: [60],
+            expectedPitchClasses: [.c],
+            matchingMode: .exactMidi,
+            label: "C4"
+        )
+        let seq = DrillSequence(
+            lessonId: "m1-l1",
+            exerciseId: "ex-combo",
+            title: "Combo Test",
+            steps: [step0],
+            totalBeats: 1.0,
+            timeSignature: .fourFour,
+            recommendedStartBpm: 60,
+            targetBpm: 65
+        )
+
+        var settings = AppSettings()
+        settings.countInBars = 0
+        let startHost = HostClock.secondsToHostTicks(500.0)
+        engine.start(
+            sequences: [seq],
+            bpm: 60,
+            mode: .exam,
+            settings: settings,
+            passThreshold: 85.0,
+            speedLadder: true,
+            autoContinueSpeedLadder: false,
+            loopEnabled: true,
+            startHostTime: startHost
+        )
+
+        // Pass 1 at 60 BPM (< targetBpm 65) scores 100%, bumps to 65, and loops!
+        engine.processMIDIEvent(MIDIEvent(kind: .noteOn(note: 60, velocity: 90), hostTime: startHost))
+        #expect(engine.completedResults.count == 1)
+        #expect(engine.lastResult?.overallScore == 100.0)
+        #expect(engine.lastResult?.passed == false)
+        #expect(engine.currentBpm == 65)
+        #expect(engine.state == .active)
+
+        // Pass 2 fails (miss timeout) at 65 BPM -> holds 65 and loops!
+        let missHost = HostClock.nowHostTime() &+ HostClock.secondsToHostTicks(5.0)
+        engine.tick(atHostTime: missHost)
+        #expect(engine.completedResults.count == 2)
+        #expect(engine.lastResult?.passed == false)
+        #expect(engine.currentBpm == 65)
+        #expect(engine.state == .active)
+
+        // Pass 3 succeeds at targetBpm (65) -> stays capped at 65 and keeps looping!
+        let hitHost = engine.activeClock!.beatHostTime(forBeatOffset: 0.0)
+        engine.processMIDIEvent(MIDIEvent(kind: .noteOn(note: 60, velocity: 90), hostTime: hitHost))
+        #expect(engine.completedResults.count == 3)
+        #expect(engine.lastResult?.passed == true)
+        #expect(engine.currentBpm == 65)
+        #expect(engine.state == .active)
+    }
+
+    @Test("Warmup wait-for-note mode stays on missed step inside A-B loop until right note is played")
+    func warmupWaitsForExpectedNoteInLoop() {
+        let engine = PracticeEngine()
+        let step0 = DrillStep(
+            index: 0,
+            beatOffset: 0.0,
+            durationBeats: 1.0,
+            expectedSpelledPitches: [SpelledPitch(letter: .c, octave: 4)],
+            expectedMidiNotes: [60],
+            expectedPitchClasses: [.c],
+            matchingMode: .exactMidi,
+            label: "C4"
+        )
+        let seq = DrillSequence(
+            lessonId: "m1-l1",
+            exerciseId: "ex-warmup-loop",
+            title: "Warmup Loop",
+            steps: [step0],
+            totalBeats: 1.0,
+            timeSignature: .fourFour,
+            recommendedStartBpm: 60,
+            targetBpm: 60
+        )
+
+        var settings = AppSettings()
+        settings.countInBars = 0
+        let startHost = HostClock.secondsToHostTicks(600.0)
+        engine.start(
+            sequences: [seq],
+            bpm: 60,
+            mode: .warmup,
+            settings: settings,
+            loopEnabled: true,
+            startHostTime: startHost
+        )
+
+        // Advancing far past miss deadline does NOT skip step 0 in Warmup mode.
+        engine.tick(atHostTime: startHost &+ HostClock.secondsToHostTicks(3.0))
+        #expect(engine.currentStepIndex == 0)
+        #expect(engine.completedResults.isEmpty)
+        #expect(engine.state == .active)
+
+        // Wrong note (61) does NOT advance.
+        engine.processMIDIEvent(MIDIEvent(kind: .noteOn(note: 61, velocity: 90), hostTime: startHost &+ HostClock.secondsToHostTicks(3.2)))
+        #expect(engine.currentStepIndex == 0)
+        #expect(engine.completedResults.isEmpty)
+
+        // Correct note (60) completes the step and loops cleanly!
+        engine.processMIDIEvent(MIDIEvent(kind: .noteOn(note: 60, velocity: 90), hostTime: startHost &+ HostClock.secondsToHostTicks(3.4)))
+        #expect(engine.completedResults.count == 1)
+        #expect(engine.state == .active)
+        #expect(engine.currentStepIndex == 0)
+    }
 }

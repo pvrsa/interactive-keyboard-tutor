@@ -84,9 +84,46 @@ public struct KeySignatureSpec: Codable, Sendable, Hashable {
     public static let gMajor = KeySignatureSpec(accidentals: 1, label: "G Major (1# - F#)")
     public static let dMajor = KeySignatureSpec(accidentals: 2, label: "D Major (2# - F#, C#)")
     public static let aMajor = KeySignatureSpec(accidentals: 3, label: "A Major (3# - F#, C#, G#)")
+    public static let eMajor = KeySignatureSpec(accidentals: 4, label: "E Major (4# - F#, C#, G#, D#)")
+    public static let bMajor = KeySignatureSpec(accidentals: 5, label: "B Major (5#)")
+    public static let fSharpMajor = KeySignatureSpec(accidentals: 6, label: "F# Major (6#)")
     public static let fMajor = KeySignatureSpec(accidentals: -1, label: "F Major (1b - Bb)")
     public static let bbMajor = KeySignatureSpec(accidentals: -2, label: "Bb Major (2b - Bb, Eb)")
     public static let ebMajor = KeySignatureSpec(accidentals: -3, label: "Eb Major (3b - Bb, Eb, Ab)")
+    public static let abMajor = KeySignatureSpec(accidentals: -4, label: "Ab Major (4b)")
+    public static let dbMajor = KeySignatureSpec(accidentals: -5, label: "Db Major (5b)")
+    public static let gbMajor = KeySignatureSpec(accidentals: -6, label: "Gb Major (6b)")
+
+    /// Major tonic pitch class corresponding to this key signature's accidental count.
+    public var majorRoot: PitchClass {
+        let semitones = ((accidentals * 7) % 12 + 12) % 12
+        return PitchClass(midiNote: semitones)
+    }
+
+    /// Returns the conventional key signature for a major tonic pitch class.
+    public static func forMajorKey(_ root: PitchClass, preferFlats: Bool? = nil) -> KeySignatureSpec {
+        let useFlats = preferFlats ?? root.prefersFlatsInMajorKey
+        switch root {
+        case .c: return .cMajor
+        case .g: return .gMajor
+        case .d: return .dMajor
+        case .a: return .aMajor
+        case .e: return .eMajor
+        case .b: return .bMajor
+        case .fSharp: return useFlats ? .gbMajor : .fSharpMajor
+        case .cSharp: return useFlats ? .dbMajor : KeySignatureSpec(accidentals: 7, label: "C# Major (7#)")
+        case .gSharp: return .abMajor
+        case .dSharp: return .ebMajor
+        case .aSharp: return .bbMajor
+        case .f: return .fMajor
+        }
+    }
+
+    /// Returns this key signature transposed by `semitones`.
+    public func transposed(by semitones: Int, preferFlats: Bool? = nil) -> KeySignatureSpec {
+        let newRoot = majorRoot.transposed(by: semitones)
+        return KeySignatureSpec.forMajorKey(newRoot, preferFlats: preferFlats)
+    }
 }
 
 /// Rhythmic duration value for sight-reading prompts.
@@ -603,5 +640,270 @@ public struct DrillSequence: Codable, Sendable, Hashable {
             recommendedStartBpm: recommendedStartBpm,
             targetBpm: targetBpm
         )
+    }
+
+    /// Transposes every step in this sequence by `semitones` (clamped to `-6...6`), respelling
+    /// `SpelledPitch` values and musical labels for the target key while folding all MIDI notes
+    /// strictly inside `range` (default: 49-key `C2–C6`, MIDI `36...84`) and preserving LH/RH separation.
+    public func transposed(
+        by rawSemitones: Int,
+        targetKey: PitchClass? = nil,
+        preferFlats: Bool? = nil,
+        range: ClosedRange<Int> = KeyboardRange.keys49.midiRange
+    ) -> DrillSequence {
+        let semitones = min(max(rawSemitones, -6), 6)
+        guard semitones != 0 || preferFlats != nil || targetKey != nil else { return self }
+
+        let resolvedKeyRoot: PitchClass? = targetKey
+            ?? steps.compactMap { $0.staffPrompt?.keySignature.majorRoot }.first?.transposed(by: semitones)
+            ?? steps.first?.expectedSpelledPitches.first?.pitchClass.transposed(by: semitones)
+            ?? steps.first?.expectedMidiNotes.min().map { PitchClass(midiNote: $0 + semitones) }
+
+        let resolvedPreferFlats: Bool = preferFlats
+            ?? resolvedKeyRoot?.prefersFlatsInMajorKey
+            ?? false
+
+        let mappedSteps = steps.map { step -> DrillStep in
+            let transposedKeySig = step.staffPrompt?.keySignature.transposed(
+                by: semitones,
+                preferFlats: preferFlats
+            )
+
+            if step.isRest {
+                let updatedPrompt = step.staffPrompt.map { prompt in
+                    StaffPrompt(
+                        clef: prompt.clef,
+                        keySignature: transposedKeySig ?? prompt.keySignature,
+                        treblePitches: [],
+                        bassPitches: [],
+                        rhythmValue: prompt.rhythmValue,
+                        isRest: true
+                    )
+                }
+                return DrillStep(
+                    id: step.id,
+                    index: step.index,
+                    beatOffset: step.beatOffset,
+                    durationBeats: step.durationBeats,
+                    expectedSpelledPitches: [],
+                    expectedMidiNotes: [],
+                    expectedPitchClasses: [],
+                    leftHandNotes: [],
+                    rightHandNotes: [],
+                    requiredBass: nil,
+                    matchingMode: step.matchingMode,
+                    label: step.label,
+                    sublabel: step.sublabel,
+                    fingeringHint: [:],
+                    staffPrompt: updatedPrompt,
+                    isRest: true
+                )
+            }
+
+            var midiMap: [Int: Int] = [:]
+            let newLH: Set<Int>
+            let newRH: Set<Int>
+            let newExpectedMidi: Set<Int>
+
+            if !step.leftHandNotes.isEmpty || !step.rightHandNotes.isEmpty {
+                var lhShifted = Self.shiftGroupIntoRange(step.leftHandNotes, by: semitones, range: range)
+                var rhShifted = Self.shiftGroupIntoRange(step.rightHandNotes, by: semitones, range: range)
+
+                // Keep bass below treble where room allows inside the 49-key range.
+                if let maxLH = lhShifted.values.max(), let minRH = rhShifted.values.min(), maxLH >= minRH {
+                    if let minLH = lhShifted.values.min(), minLH - 12 >= range.lowerBound {
+                        lhShifted = lhShifted.mapValues { $0 - 12 }
+                    } else if let maxRH = rhShifted.values.max(), maxRH + 12 <= range.upperBound {
+                        rhShifted = rhShifted.mapValues { $0 + 12 }
+                    }
+                }
+
+                for (orig, mapped) in lhShifted { midiMap[orig] = mapped }
+                for (orig, mapped) in rhShifted { midiMap[orig] = mapped }
+                newLH = Set(lhShifted.values)
+                newRH = Set(rhShifted.values)
+
+                let unassigned = step.expectedMidiNotes.subtracting(step.leftHandNotes).subtracting(step.rightHandNotes)
+                let extraShifted = Self.shiftGroupIntoRange(unassigned, by: semitones, range: range)
+                for (orig, mapped) in extraShifted { midiMap[orig] = mapped }
+                newExpectedMidi = Set(step.expectedMidiNotes.compactMap { midiMap[$0] })
+            } else {
+                let shifted = Self.shiftGroupIntoRange(step.expectedMidiNotes, by: semitones, range: range)
+                midiMap = shifted
+                newLH = []
+                newRH = []
+                newExpectedMidi = Set(shifted.values)
+            }
+
+            let newPCs = Set(newExpectedMidi.map { PitchClass(midiNote: $0) })
+
+            let newSpelled: [SpelledPitch] = step.expectedSpelledPitches.map { pitch in
+                let targetMidi = midiMap[pitch.midiNote]
+                    ?? Note.foldedToRange(pitch.midiNote + semitones, in: range)
+                return SpelledPitch(midiNote: targetMidi, preferFlats: resolvedPreferFlats)
+            }
+
+            var newFingering: [Int: Int] = [:]
+            for (origNote, finger) in step.fingeringHint.sorted(by: { $0.key < $1.key }) {
+                let mapped = midiMap[origNote] ?? Note.foldedToRange(origNote + semitones, in: range)
+                if newFingering[mapped] == nil {
+                    newFingering[mapped] = finger
+                }
+            }
+
+            let newStaffPrompt: StaffPrompt? = step.staffPrompt.map { prompt in
+                let mapPitch: (SpelledPitch) -> SpelledPitch = { pitch in
+                    let targetMidi = midiMap[pitch.midiNote]
+                        ?? Note.foldedToRange(pitch.midiNote + semitones, in: range)
+                    return SpelledPitch(midiNote: targetMidi, preferFlats: resolvedPreferFlats)
+                }
+                return StaffPrompt(
+                    clef: prompt.clef,
+                    keySignature: transposedKeySig ?? prompt.keySignature,
+                    treblePitches: prompt.treblePitches.map(mapPitch),
+                    bassPitches: prompt.bassPitches.map(mapPitch),
+                    rhythmValue: prompt.rhythmValue,
+                    isRest: prompt.isRest
+                )
+            }
+
+            let newMatchingMode: MatchingMode
+            switch step.matchingMode {
+            case .tightRegisterWindow(let centerMidi, let maxRadius):
+                newMatchingMode = .tightRegisterWindow(
+                    centerMidi: Note.foldedToRange(centerMidi + semitones, in: range),
+                    maxRadius: maxRadius
+                )
+            default:
+                newMatchingMode = step.matchingMode
+            }
+
+            let newLabel: String
+            if semitones == 0 {
+                newLabel = step.label
+            } else if step.expectedSpelledPitches.count == 1,
+                      newSpelled.count == 1,
+                      step.label == step.expectedSpelledPitches[0].displayName {
+                newLabel = newSpelled[0].displayName
+            } else {
+                newLabel = Self.transposeMusicLabel(step.label, by: semitones, preferFlats: resolvedPreferFlats)
+            }
+
+            return DrillStep(
+                id: step.id,
+                index: step.index,
+                beatOffset: step.beatOffset,
+                durationBeats: step.durationBeats,
+                expectedSpelledPitches: newSpelled,
+                expectedMidiNotes: newExpectedMidi,
+                expectedPitchClasses: newPCs,
+                leftHandNotes: newLH,
+                rightHandNotes: newRH,
+                requiredBass: step.requiredBass?.transposed(by: semitones),
+                matchingMode: newMatchingMode,
+                label: newLabel,
+                sublabel: step.sublabel,
+                fingeringHint: newFingering,
+                staffPrompt: newStaffPrompt,
+                isRest: false
+            )
+        }
+
+        return DrillSequence(
+            lessonId: lessonId,
+            exerciseId: exerciseId,
+            title: title,
+            steps: mappedSteps,
+            totalBeats: totalBeats,
+            timeSignature: timeSignature,
+            recommendedStartBpm: recommendedStartBpm,
+            targetBpm: targetBpm
+        )
+    }
+
+    private static func shiftGroupIntoRange(
+        _ notes: Set<Int>,
+        by semitones: Int,
+        range: ClosedRange<Int>
+    ) -> [Int: Int] {
+        guard !notes.isEmpty else { return [:] }
+        let rawPairs = notes.map { ($0, $0 + semitones) }
+        guard let minRaw = rawPairs.map(\.1).min(),
+              let maxRaw = rawPairs.map(\.1).max() else {
+            return [:]
+        }
+
+        var uniformOctaveShift = 0
+        if minRaw < range.lowerBound && maxRaw + 12 <= range.upperBound {
+            uniformOctaveShift = 12
+        } else if maxRaw > range.upperBound && minRaw - 12 >= range.lowerBound {
+            uniformOctaveShift = -12
+        }
+
+        var result: [Int: Int] = [:]
+        for (orig, raw) in rawPairs {
+            result[orig] = Note.foldedToRange(raw + uniformOctaveShift, in: range)
+        }
+        return result
+    }
+
+    /// Transposes pitch/chord tokens inside a step label (e.g., `"Cmaj7"`, `"Dm7/F"`, `"C4 • E4"`)
+    /// without altering plain words like `"Rest"` or Roman numerals like `"ii7"`.
+    public static func transposeMusicLabel(
+        _ label: String,
+        by semitones: Int,
+        preferFlats: Bool
+    ) -> String {
+        guard semitones != 0 else { return label }
+        let validSuffixes: Set<String> = [
+            "", "m", "min", "maj", "dim", "aug", "sus2", "sus4",
+            "7", "maj7", "m7", "min7", "dim7", "m7b5", "add9", "6", "m6"
+        ]
+
+        func transposeToken(_ raw: String) -> String {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { return raw }
+
+            // Handle slash chords like "Dm7/F"
+            if let slashIdx = trimmed.firstIndex(of: "/") {
+                let left = String(trimmed[..<slashIdx])
+                let right = String(trimmed[trimmed.index(after: slashIdx)...])
+                if let (bassPC, bassRest) = PitchClass.parsePrefix(Substring(right)),
+                   bassRest.isEmpty {
+                    let newLeft = transposeToken(left)
+                    if newLeft != left {
+                        let newBass = bassPC.transposed(by: semitones).displayName(preferFlats: preferFlats)
+                        return "\(newLeft)/\(newBass)"
+                    }
+                }
+            }
+
+            guard let (pc, rest) = PitchClass.parsePrefix(Substring(trimmed)) else {
+                return raw
+            }
+            let suffix = String(rest)
+            if !suffix.isEmpty, suffix.allSatisfy(\.isNumber), let octave = Int(suffix) {
+                let rawOct = pc.rawValue + semitones
+                let octCarry = rawOct >= 12 ? 1 : (rawOct < 0 ? -1 : 0)
+                let newRoot = pc.transposed(by: semitones).displayName(preferFlats: preferFlats)
+                return "\(newRoot)\(octave + octCarry)"
+            }
+            guard validSuffixes.contains(suffix) else {
+                return raw
+            }
+
+            let newRoot = pc.transposed(by: semitones).displayName(preferFlats: preferFlats)
+            return "\(newRoot)\(suffix)"
+        }
+
+        // Preserve common separators used across drill generators.
+        let separators = [" • ", " → ", " - "]
+        for sep in separators where label.contains(sep) {
+            return label
+                .components(separatedBy: sep)
+                .map(transposeToken)
+                .joined(separator: sep)
+        }
+        return transposeToken(label)
     }
 }

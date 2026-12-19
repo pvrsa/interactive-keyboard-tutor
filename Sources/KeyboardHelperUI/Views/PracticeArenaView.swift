@@ -22,9 +22,7 @@ public struct PracticeArenaView: View {
             VStack(alignment: .leading, spacing: 14) {
                 controlHeader(sequence: sequence, engine: engine)
 
-                if appState.currentBaseSequence.hasTwoHands || appState.currentBaseSequence.barCount >= 2 {
-                    practiceOptionsRow(baseSequence: appState.currentBaseSequence)
-                }
+                practiceOptionsRow(baseSequence: appState.currentBaseSequence)
 
                 if lesson.isAttackTimingNotice {
                     attackTimingNoticeBanner
@@ -183,10 +181,63 @@ public struct PracticeArenaView: View {
             }
 
             Spacer()
+
+            transposeControl
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
+    }
+
+    private var transposeControl: some View {
+        HStack(spacing: 6) {
+            Text("Transpose:")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            Menu {
+                Button("Original (0 st)") {
+                    appState.setTransposeSemitones(0)
+                }
+                Divider()
+                ForEach(-6...6, id: \.self) { offset in
+                    if offset != 0 {
+                        let sign = offset > 0 ? "+" : ""
+                        Button {
+                            appState.setTransposeSemitones(offset)
+                        } label: {
+                            HStack {
+                                Text("\(sign)\(offset) st")
+                                if offset == appState.transposeSemitones {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            } label: {
+                let offset = appState.transposeSemitones
+                let labelText = offset == 0 ? "Original" : "\(offset > 0 ? "+" : "")\(offset) st"
+                Text(labelText)
+                    .font(.caption.monospacedDigit())
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(appState.isPracticeRunning)
+
+            if appState.transposeSemitones != 0 {
+                Button {
+                    appState.setTransposeSemitones(0)
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Reset transposition to Original key")
+                .disabled(appState.isPracticeRunning)
+            }
+        }
     }
 
     // MARK: - Notices & Count-In

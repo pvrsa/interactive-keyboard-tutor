@@ -160,6 +160,49 @@ public enum PitchClass: Int, CaseIterable, Codable, Sendable, Hashable, Comparab
         ((other.rawValue - rawValue) + 12) % 12
     }
 
+    /// Standard major-key flat preference (true for `F`, `Bb`, `Eb`, `Ab`, `Db`, `Gb`).
+    public var prefersFlatsInMajorKey: Bool {
+        switch self {
+        case .f, .aSharp, .dSharp, .gSharp, .cSharp:
+            return true
+        case .c, .g, .d, .a, .e, .b, .fSharp:
+            return false
+        }
+    }
+
+    /// Parses a pitch-class prefix at the start of a token (e.g., `"C#"`, `"Bb"`, `"F"`),
+    /// returning the parsed pitch class and remaining suffix.
+    public static func parsePrefix(_ text: Substring) -> (pitchClass: PitchClass, rest: Substring)? {
+        guard let first = text.first else { return nil }
+        let base: Int
+        switch first {
+        case "C": base = 0
+        case "D": base = 2
+        case "E": base = 4
+        case "F": base = 5
+        case "G": base = 7
+        case "A": base = 9
+        case "B": base = 11
+        default: return nil
+        }
+
+        var index = text.index(after: text.startIndex)
+        var offset = 0
+        if index < text.endIndex {
+            switch text[index] {
+            case "#", "♯":
+                offset = 1
+                index = text.index(after: index)
+            case "b", "♭":
+                offset = -1
+                index = text.index(after: index)
+            default:
+                break
+            }
+        }
+        return (PitchClass(midiNote: base + offset), text[index...])
+    }
+
     public static func < (lhs: PitchClass, rhs: PitchClass) -> Bool {
         lhs.rawValue < rhs.rawValue
     }
@@ -233,6 +276,20 @@ public struct SpelledPitch: Codable, Sendable, Hashable, Comparable {
         octave * 7 + letter.diatonicIndex
     }
 
+    /// Returns a new pitch transposed by `semitones`, optionally folded into `range` by octaves
+    /// and respelled using `preferFlats` for key-aware staff notation.
+    public func transposed(
+        by semitones: Int,
+        preferFlats: Bool,
+        in range: ClosedRange<Int>? = nil
+    ) -> SpelledPitch {
+        var target = midiNote + semitones
+        if let range {
+            target = Note.foldedToRange(target, in: range)
+        }
+        return SpelledPitch(midiNote: target, preferFlats: preferFlats)
+    }
+
     public static func < (lhs: SpelledPitch, rhs: SpelledPitch) -> Bool {
         if lhs.midiNote != rhs.midiNote {
             return lhs.midiNote < rhs.midiNote
@@ -259,6 +316,21 @@ public struct Note: Codable, Sendable, Hashable, Comparable, Identifiable {
     public static func octave(forMidiNote midiNote: Int) -> Int {
         let flooredDiv = midiNote >= 0 ? midiNote / 12 : (midiNote - 11) / 12
         return flooredDiv - 1
+    }
+
+    /// Folds a MIDI note by octaves (`±12`) into `range` (defaults to 49-key `C2–C6` / `36...84`).
+    public static func foldedToRange(
+        _ midiNote: Int,
+        in range: ClosedRange<Int> = KeyboardRange.keys49.midiRange
+    ) -> Int {
+        var value = midiNote
+        while value < range.lowerBound {
+            value += 12
+        }
+        while value > range.upperBound {
+            value -= 12
+        }
+        return value
     }
 
     public var pitchClass: PitchClass {

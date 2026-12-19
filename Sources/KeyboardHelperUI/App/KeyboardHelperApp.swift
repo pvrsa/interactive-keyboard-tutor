@@ -78,6 +78,8 @@ public struct KeyboardHelperRootView: View {
         switch appState.selectedDestination {
         case .freePlay:
             FreePlayView(appState: appState)
+        case .flashcards:
+            FlashcardView(appState: appState)
         case .settings:
             SettingsView(appState: appState)
         case .lesson(let lessonId):
@@ -103,7 +105,15 @@ public struct KeyboardHelperRootView: View {
             let mode = appState.isPracticeRunning ? appState.practiceEngine.handPracticeMode : appState.handPracticeMode
             return step.splitNotes(for: mode)
         }()
-        let targetNotes = split.player
+        let targetNotes: Set<Int> = {
+            if appState.selectedDestination == .flashcards,
+               appState.flashcardEngine.isRunning,
+               appState.flashcardEngine.showHint,
+               let prompt = appState.flashcardEngine.currentPrompt {
+                return prompt.targetMidiNotes
+            }
+            return split.player
+        }()
         let autoNotes = split.auto
         let scaleNotes = appState.inKeyHighlightNotes
         let fingerHints: [Int: Int] = isLessonPractice ? (activeStep?.fingeringHint ?? [:]) : [:]
@@ -170,6 +180,8 @@ public struct KeyboardHelperRootView: View {
             }
         case .freePlay:
             appState.toggleFreePlayMetronome()
+        case .flashcards:
+            appState.toggleFlashcards()
         case .settings:
             break
         }
@@ -224,6 +236,9 @@ private final class KeyEventMonitor {
                 case .freePlay:
                     appState.toggleFreePlayMetronome()
                     return nil
+                case .flashcards:
+                    appState.toggleFlashcards()
+                    return nil
                 case .lesson where appState.lessonTab == .practice:
                     if appState.isPracticeRunning {
                         appState.stopPractice()
@@ -237,6 +252,8 @@ private final class KeyEventMonitor {
             } else if event.type == .keyUp {
                 switch appState.selectedDestination {
                 case .freePlay:
+                    return nil
+                case .flashcards:
                     return nil
                 case .lesson where appState.lessonTab == .practice:
                     return nil

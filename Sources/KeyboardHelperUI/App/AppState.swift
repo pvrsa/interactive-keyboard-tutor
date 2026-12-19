@@ -7,6 +7,7 @@ import os
 /// Top-level navigation destinations in the application sidebar.
 public enum SidebarDestination: Hashable, Sendable {
     case freePlay
+    case flashcards
     case lesson(String)
     case settings
 }
@@ -30,6 +31,7 @@ public final class AppState {
     public let progressStore: ProgressStore
     public let practiceEngine: PracticeEngine
     public let examplePlayer: ExamplePlayer
+    public let flashcardEngine: FlashcardEngine
 
     // MARK: - Persisted State
 
@@ -52,10 +54,13 @@ public final class AppState {
     public var isLoopEnabled: Bool = false
     public var loopBarStart: Int = 1
     public var loopBarEnd: Int = 1
+    public var transposeSemitones: Int = 0
     public var freePlayKeyRoot: PitchClass? = nil
     public var freePlayScaleType: ScaleType = .major
     public private(set) var customDrillSequence: DrillSequence?
     private var cachedPreviewSequence: DrillSequence?
+    private var cachedTransposedKey: (lessonId: String, exerciseId: String, semitones: Int, preferFlats: Bool)?
+    private var cachedTransposedSequence: DrillSequence?
 
     // MARK: - Live Discrete MIDI / QWERTY State
 
@@ -130,6 +135,8 @@ public final class AppState {
 
         self.practiceEngine = PracticeEngine(audioEngine: audioEngine)
         self.examplePlayer = ExamplePlayer(audioEngine: audioEngine)
+        self.flashcardEngine = FlashcardEngine()
+        self.flashcardEngine.preferFlats = loadedProgress.settings.preferFlats
         self.lastObservedConnected = midiInput.isConnected
 
         applyAudioSettings(loadedProgress.settings)
@@ -191,17 +198,48 @@ public final class AppState {
         return base
     }
 
-    /// Full un-sliced sequence for the current exercise (or active weak-spot drill).
+    /// Full un-sliced sequence for the current exercise (or active weak-spot drill),
+    /// with live key-aware transposition applied.
     public var currentBaseSequence: DrillSequence {
         if let customDrillSequence {
-            return customDrillSequence
+            return transposeSemitones == 0
+                ? customDrillSequence
+                : customDrillSequence.transposed(by: transposeSemitones)
         }
+        let raw: DrillSequence
         if let cached = cachedPreviewSequence,
            cached.lessonId == currentLesson.id,
            cached.exerciseId == currentExercise.id {
-            return cached
+            raw = cached
+        } else {
+            raw = DrillGenerator.generate(lessonId: currentLesson.id, exercise: currentExercise)
         }
-        return DrillGenerator.generate(lessonId: currentLesson.id, exercise: currentExercise)
+        guard transposeSemitones != 0 else { return raw }
+
+        let key = (
+            lessonId: raw.lessonId,
+            exerciseId: raw.exerciseId,
+            semitones: transposeSemitones,
+            preferFlats: userProgress.settings.preferFlats
+        )
+        if let cachedKey = cachedTransposedKey,
+           cachedKey == key,
+           let cachedTransposedSequence {
+            return cachedTransposedSequence
+        }
+        let transposed = raw.transposed(by: transposeSemitones)
+        cachedTransposedKey = key
+        cachedTransposedSequence = transposed
+        return transposed
+    }
+
+    /// Sets the live transposition offset in semitones (`-6...6`).
+    public func setTransposeSemitones(_ semitones: Int) {
+        let clamped = min(max(semitones, -6), 6)
+        guard clamped != transposeSemitones else { return }
+        transposeSemitones = clamped
+        cachedTransposedKey = nil
+        cachedTransposedSequence = nil
     }
 
     /// Roman numeral for the currently detected Free Play chord when a key is locked.
@@ -376,6 +414,25 @@ public final class AppState {
         examplePlayer.play(diagram: diagram)
     }
 
+    public func startFlashcards(atHostTime hostTime: UInt64 = HostClock.nowHostTime()) {
+        stopPracticeAndSilence(resetResults: false)
+        flashcardEngine.preferFlats = userProgress.settings.preferFlats
+        flashcardEngine.start(atHostTime: hostTime)
+    }
+
+    public func stopFlashcards() {
+        flashcardEngine.stop()
+        stopFreePlayMetronome()
+    }
+
+    public func toggleFlashcards() {
+        if flashcardEngine.isRunning {
+            stopFlashcards()
+        } else {
+            startFlashcards()
+        }
+    }
+
     // MARK: - Free Play Metronome
 
     public func toggleFreePlayMetronome() {
@@ -484,19 +541,30 @@ public final class AppState {
     // MARK: - Incoming MIDI & QWERTY Input
 
     public func handleIncomingUIEvent(_ event: MIDIEvent) {
+        let isAttack: Bool
         switch event.kind {
         case .noteOn(let note, let velocity) where velocity > 0:
             activeMidiNotes.insert(note)
             lastVelocity = velocity
+            isAttack = true
         case .noteOn(let note, _):
             activeMidiNotes.remove(note)
+            isAttack = false
         case .noteOff(let note):
             activeMidiNotes.remove(note)
+            isAttack = false
         case .sustainPedal(let down):
             sustainPedalDown = down
+            isAttack = false
         }
 
         updateChordAndIntervalDetection()
+        if selectedDestination == .flashcards && flashcardEngine.isRunning {
+            if isAttack || activeMidiNotes.isEmpty {
+                flashcardEngine.evaluate(activeNotes: activeMidiNotes, atHostTime: event.hostTime)
+            }
+            return
+        }
         practiceEngine.processMIDIEvent(event)
         syncCompletedResults()
     }
@@ -569,6 +637,7 @@ public final class AppState {
 
     public func updateSettings(_ mutate: (inout AppSettings) -> Void) {
         mutate(&userProgress.settings)
+        flashcardEngine.preferFlats = userProgress.settings.preferFlats
         applyAudioSettings(userProgress.settings)
         saveProgress()
     }
@@ -651,6 +720,9 @@ public final class AppState {
     private func resetLoopAndHandMode(for sequence: DrillSequence?) {
         handPracticeMode = .bothHands
         isLoopEnabled = false
+        transposeSemitones = 0
+        cachedTransposedKey = nil
+        cachedTransposedSequence = nil
         loopBarStart = 1
         loopBarEnd = max(1, sequence?.barCount ?? 1)
     }
@@ -663,6 +735,7 @@ public final class AppState {
 
     private func stopPracticeAndSilence(resetResults: Bool) {
         practiceEngine.stop(resetResults: resetResults)
+        flashcardEngine.stop()
         examplePlayer.stop()
         stopFreePlayMetronome()
         silenceAllNotes()
