@@ -14,7 +14,7 @@ if [[ -z "${SDKROOT:-}" ]]; then
   fi
 fi
 
-echo "Building KeyboardHelper in release configuration..."
+echo "Building Interactive Keyboard Tutor in release configuration..."
 swift build -c release
 
 BIN_PATH="$(swift build -c release --show-bin-path)/KeyboardHelper"
@@ -23,7 +23,7 @@ if [[ ! -x "$BIN_PATH" ]]; then
   exit 1
 fi
 
-APP_BUNDLE="$ROOT_DIR/KeyboardHelper.app"
+APP_BUNDLE="$ROOT_DIR/Interactive Keyboard Tutor.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -46,17 +46,17 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>KeyboardHelper</string>
+    <string>Interactive Keyboard Tutor</string>
     <key>CFBundleExecutable</key>
     <string>KeyboardHelper</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.keyboardhelper.app</string>
+    <string>com.pvrsa.interactive-keyboard-tutor</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>KeyboardHelper</string>
+    <string>Interactive Keyboard Tutor</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -71,7 +71,7 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
 </plist>
 EOF
 
-echo "Ad-hoc signing KeyboardHelper.app..."
+echo "Ad-hoc signing Interactive Keyboard Tutor.app..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 
 echo "Bundled successfully at: $APP_BUNDLE"

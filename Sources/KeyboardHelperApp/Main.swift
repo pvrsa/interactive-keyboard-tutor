@@ -12,7 +12,7 @@ struct KeyboardHelperMain: App {
     )
 
     var body: some Scene {
-        WindowGroup("KeyboardHelper") {
+        WindowGroup("Interactive Keyboard Tutor") {
             KeyboardHelperRootView(appState: appState)
         }
         .defaultSize(width: 1180, height: 760)

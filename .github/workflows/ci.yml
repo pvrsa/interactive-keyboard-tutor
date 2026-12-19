@@ -22,4 +22,4 @@ jobs:
         run: swift test
 
       - name: Package .app bundle
-        run: ./scripts/bundle_app.sh && codesign --verify --deep --strict KeyboardHelper.app
+        run: ./scripts/bundle_app.sh && codesign --verify --deep --strict "Interactive Keyboard Tutor.app"

@@ -1,8 +1,8 @@
-# KeyboardHelper
+# Interactive Keyboard Tutor
 
 A lightweight, native macOS MIDI piano & keyboard practice app built with **Swift 6**, **SwiftUI**, **CoreMIDI**, and **AVAudioEngine**—with zero third-party dependencies.
 
-KeyboardHelper bridges **music theory → tactile keyboard fluency → rhythmic precision → playing songs** for learners using a physical MIDI keyboard (or the built-in QWERTY / clickable keyboard fallback).
+Interactive Keyboard Tutor bridges **music theory → tactile keyboard fluency → rhythmic precision → playing songs** for learners using a physical MIDI keyboard (or the built-in QWERTY / clickable keyboard fallback).
 
 ## Features
 
@@ -12,6 +12,10 @@ KeyboardHelper bridges **music theory → tactile keyboard fluency → rhythmic 
   - Live note names, velocity, sustain pedal (`CC64`), 2-note interval naming, and bass-weighted chord / 3–7 shell voicing detection.
   - **Lock to Key** dropdown with subtle in-key tinting and live Roman-numeral badges (`I`, `IV`, `V7`, `vi`, `iv`, `bVII`).
   - Built-in **QWERTY mode** (`A–L` white keys, `W–P` black keys, `Z`/`X` octave shift) and clickable piano keys.
+- **12-Key Infinite Flashcard Drill**
+  - Endless chord and voicing recall trainer for **Triads**, **7th Chords**, **Shell Voicings**, **Inversions**, and **Roman Numerals**.
+  - Supports **Random** (no immediate repeats), **Cycle of 4ths**, and **Chromatic** ordering across all 12 keys or a single locked key.
+  - Optional strict bass-inversion checks, keyboard hint overlay, optional metronome click, and live reaction latency (ms), streak, accuracy, and median stats.
 - **Built-In Electric Piano & Sample-Accurate Metronome**
   - Zero-asset polyphonic electric-piano DSP synth with transparent soft-knee limiting (zero intermodulation distortion on chords) and instant Mute toggle for side-by-side DAW use (e.g., Ableton Live).
   - Sample-accurate metronome (`4/4`, `3/4`, `2/4`, `6/8` with secondary beat-4 accent, `1x`/`2x` subdivision, `0/1/2` bar count-in) locked to a unified `mach_absolute_time()` / `mHostTime` clock domain with a **Timing Calibration Offset (`-150` to `+150 ms`)** slider.
@@ -25,9 +29,9 @@ KeyboardHelper bridges **music theory → tactile keyboard fluency → rhythmic 
   7. **Playable Song Studies** — Complete 8-bar Verse/Chorus arrangements across Pop (`C`), Minor Ballad (`Am`), `6/8` Soul (`G`), and Sunset Groove (`F`).
 - **Focused Practice Tools**
   - **Warmup** (wait-for-note) and **Exam** (tempo-scored `60% Pitch + 40% Timing`, dynamic tempo-capped windows) modes.
+  - **Key-Aware Live Transposition** (`-6` to `+6` semitones) with enharmonic `SpelledPitch` respelling and automatic C2–C6 octave folding preserving LH/RH separation.
   - **Hands-Split Play-Along** (`Both | RH + Auto-LH | LH + Auto-RH`) on two-hand exercises.
-  - **A–B Bar Looping** on multi-bar exercises.
-  - **Speed Ladder** (`+5 BPM` per clean rep up to target BPM).
+  - **A–B Bar Looping** unified with **Speed Ladder** (`+5 BPM` per clean rep up to target BPM, holding BPM on incomplete reps) and Warmup wait-for-note.
   - **Play Example ("Hear It")**, per-note millisecond diagnostics, and one-click **Drill Weak Spots**.
   - 100% offline atomic JSON persistence in `~/Library/Application Support/KeyboardHelper/progress.json` with automatic corrupt-file backup.
 
@@ -45,9 +49,9 @@ swift build
 # Run all unit & integration tests (Core, Hardware, Integration)
 swift test
 
-# Build, package, and ad-hoc sign KeyboardHelper.app
+# Build, package, and ad-hoc sign Interactive Keyboard Tutor.app
 ./scripts/bundle_app.sh
-open KeyboardHelper.app
+open "Interactive Keyboard Tutor.app"
 ```
 
 > **CommandLineTools Note (macOS 27 CLT):** If `swift build` fails due to a missing `SwiftUIMacros` or `TestingMacros` plugin in the default CLT SDK, use:
@@ -64,7 +68,7 @@ open KeyboardHelper.app
 
 | Shortcut | Action |
 | --- | --- |
-| `Cmd+Return` | Start / Stop practice (or Free Play metronome) |
+| `Cmd+Return` | Start / Stop practice (or Free Play metronome / Flashcards) |
 | `Space` | Start / Stop (when QWERTY mode & modals/Settings are closed) |
 | `Cmd+R` | Retry current drill |
 | `Cmd+E` | Play / Stop example preview |
@@ -72,13 +76,15 @@ open KeyboardHelper.app
 
 ## Using Alongside Ableton Live
 
-CoreMIDI shares your MIDI keyboard between KeyboardHelper and Ableton Live simultaneously. Simply mute KeyboardHelper's **Synth** in the top transport bar if you prefer Ableton's instrument sounds. Note that Exam Mode scores timing against KeyboardHelper's internal clock (audio click or visual beat LEDs); external MIDI Clock / Ableton Link sync is not included in v1.
+CoreMIDI shares your MIDI keyboard between Interactive Keyboard Tutor and Ableton Live simultaneously. Simply mute the app's **Synth** in the top transport bar if you prefer Ableton's instrument sounds. Note that Exam Mode scores timing against the app's internal clock (audio click or visual beat LEDs); external MIDI Clock / Ableton Link sync is not included in v1.
 
 ## Project Architecture
 
-- `Sources/KeyboardCore/` — Pure Swift music theory, `HardwareContracts`, `HostClock`, curriculum catalog, `DrillGenerator`, `ScoringEngine`, `PracticeEngine`, `ExamplePlayer`, and `ProgressStore`.
+Internal SwiftPM target names remain `KeyboardCore`, `KeyboardHardware`, `KeyboardHelperUI`, and `KeyboardHelper` for stability:
+
+- `Sources/KeyboardCore/` — Pure Swift music theory, `HardwareContracts`, `HostClock`, curriculum catalog, `DrillGenerator`, `FlashcardEngine`, `ScoringEngine`, `PracticeEngine`, `ExamplePlayer`, and `ProgressStore`.
 - `Sources/KeyboardHardware/` — CoreMIDI UMP `._1_0` input (`MIDIManager`), `AVAudioEngine` wrapper (`AudioEngine`), and zero-allocation-on-render DSP state (`SynthAudioState`).
-- `Sources/KeyboardHelperUI/` — Discrete-event `@Observable` `AppState`, SwiftUI views, `TimelineView` + `Canvas` beat rail, and custom vector `StaffNotationView`.
+- `Sources/KeyboardHelperUI/` — Discrete-event `@Observable` `AppState`, SwiftUI views (including `FlashcardView`), `TimelineView` + `Canvas` beat rail, and custom vector `StaffNotationView`.
 - `Sources/KeyboardHelperApp/` — Thin `@main` executable entry point.
 - `Tests/` — `KeyboardCoreTests`, `KeyboardHardwareTests`, and `KeyboardHelperIntegrationTests`.
 
