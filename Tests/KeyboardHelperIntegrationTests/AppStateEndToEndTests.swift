@@ -339,4 +339,149 @@ struct AppStateEndToEndTests {
         #expect(appState.activeQwertyKeys.isEmpty)
         #expect(audio.allNotesOffCount > beforeResignCount)
     }
+
+    @Test("Free Play Lock-to-Key highlights in-key notes and computes live Roman numerals")
+    func freePlayLockToKeyAndRomanNumerals() {
+        let (store, cleanupDir) = makeTempStore()
+        defer { try? FileManager.default.removeItem(at: cleanupDir) }
+
+        let midi = MockMIDIInput()
+        let audio = MockAudioEngine()
+        let appState = AppState(
+            midiInput: midi,
+            audioEngine: audio,
+            progressStore: store,
+            observeLifecycleNotifications: false
+        )
+
+        appState.selectDestination(.freePlay)
+        appState.freePlayKeyRoot = .c
+        appState.freePlayScaleType = .major
+
+        let inKey = appState.inKeyHighlightNotes
+        #expect(inKey.contains(60)) // C4
+        #expect(inKey.contains(64)) // E4
+        #expect(inKey.contains(67)) // G4
+        #expect(!inKey.contains(61)) // C#4
+        #expect(!inKey.contains(66)) // F#4
+
+        let host = HostClock.nowHostTime()
+        func holdChord(_ notes: [Int]) {
+            appState.stopPractice()
+            for n in notes {
+                midi.injectMockEvent(MIDIEvent(kind: .noteOn(note: n, velocity: 90), hostTime: host))
+            }
+        }
+
+        holdChord([60, 64, 67]) // C Major -> I
+        #expect(appState.detectedRomanNumeral == "I")
+
+        holdChord([65, 69, 72]) // F Major -> IV
+        #expect(appState.detectedRomanNumeral == "IV")
+
+        holdChord([57, 60, 64]) // A Minor -> vi
+        #expect(appState.detectedRomanNumeral == "vi")
+
+        holdChord([55, 59, 62, 65]) // G7 -> V7
+        #expect(appState.detectedRomanNumeral == "V7")
+
+        appState.freePlayKeyRoot = .a
+        appState.freePlayScaleType = .naturalMinor
+        holdChord([57, 60, 64]) // Am in A minor -> i
+        #expect(appState.detectedRomanNumeral == "i")
+        holdChord([65, 69, 72]) // F in A minor -> VI
+        #expect(appState.detectedRomanNumeral == "VI")
+
+        // Leaving Free Play clears key-lock tinting so practice views stay uncluttered.
+        appState.selectLesson(id: "m1-l1")
+        #expect(appState.inKeyHighlightNotes.isEmpty)
+    }
+
+    @Test("Hands-Split Play-Along through AppState grades RH, auto-plays LH, and resets on lesson switch")
+    func handsSplitPlayAlongThroughAppState() {
+        let (store, cleanupDir) = makeTempStore()
+        defer { try? FileManager.default.removeItem(at: cleanupDir) }
+
+        let midi = MockMIDIInput()
+        let audio = MockAudioEngine()
+        let appState = AppState(
+            midiInput: midi,
+            audioEngine: audio,
+            progressStore: store,
+            observeLifecycleNotifications: false
+        )
+
+        appState.selectLesson(id: "m7-l1") // 8-bar two-hand Pop Anthem
+        appState.practiceMode = .exam
+        appState.updateSettings { $0.countInBars = 0 }
+        appState.handPracticeMode = .rightWithAutoLH
+
+        #expect(appState.currentBaseSequence.hasTwoHands == true)
+        let baselineRealtimeCount = audio.receivedRealtimeEvents.count
+
+        let startHost = HostClock.secondsToHostTicks(6000.0)
+        appState.startPractice(startHostTime: startHost)
+        #expect(appState.practiceEngine.handPracticeMode == .rightWithAutoLH)
+
+        // Tick at Beat 1 -> automated LH accompaniment (C3=48, G3=55) fires on channel 1.
+        appState.tickPractice(atHostTime: startHost &+ HostClock.secondsToHostTicks(0.01))
+        let newEvents = Array(audio.receivedRealtimeEvents.dropFirst(baselineRealtimeCount))
+        let autoLHNotes = Set(newEvents.compactMap { event -> Int? in
+            guard event.channel == 1, case .noteOn(let note, _) = event.kind else { return nil }
+            return note
+        })
+        #expect(autoLHNotes.contains(48))
+        #expect(autoLHNotes.contains(55))
+
+        // Playing only RH E4 (64) satisfies step 0!
+        midi.injectMockEvent(MIDIEvent(kind: .noteOn(note: 64, velocity: 90), hostTime: startHost))
+        #expect(appState.practiceEngine.stepResults.count == 1)
+        #expect(appState.practiceEngine.stepResults[0].passed == true)
+
+        // Switching lesson resets handPracticeMode cleanly back to .bothHands.
+        appState.selectLesson(id: "m1-l1")
+        #expect(appState.handPracticeMode == .bothHands)
+    }
+
+    @Test("A-B Bar Looping through AppState slices sequence, loops cleanly, and resets on exercise switch")
+    func barLoopingThroughAppState() {
+        let (store, cleanupDir) = makeTempStore()
+        defer { try? FileManager.default.removeItem(at: cleanupDir) }
+
+        let midi = MockMIDIInput()
+        let audio = MockAudioEngine()
+        let appState = AppState(
+            midiInput: midi,
+            audioEngine: audio,
+            progressStore: store,
+            observeLifecycleNotifications: false
+        )
+
+        appState.selectLesson(id: "m7-l1")
+        #expect(appState.currentBaseSequence.barCount == 8)
+        #expect(appState.isLoopEnabled == false)
+        #expect(appState.loopBarStart == 1)
+        #expect(appState.loopBarEnd == 8)
+
+        appState.isLoopEnabled = true
+        appState.loopBarStart = 2
+        appState.loopBarEnd = 3
+
+        let displaySeq = appState.currentSequenceForDisplay
+        #expect(displaySeq.barCount == 2)
+        #expect(displaySeq.steps.first?.beatOffset == 0.0)
+        #expect(displaySeq.steps.first?.index == 0)
+
+        appState.updateSettings { $0.countInBars = 0 }
+        let startHost = HostClock.secondsToHostTicks(7000.0)
+        appState.startPractice(startHostTime: startHost)
+        #expect(appState.practiceEngine.loopEnabled == true)
+        #expect(appState.practiceEngine.activeSequence?.barCount == 2)
+
+        // Switching exercise resets loop state cleanly.
+        appState.selectExercise(at: 1)
+        #expect(appState.isLoopEnabled == false)
+        #expect(appState.loopBarStart == 1)
+        #expect(appState.loopBarEnd == appState.currentBaseSequence.barCount)
+    }
 }
