@@ -98,11 +98,17 @@ public struct KeyboardHelperRootView: View {
         let activeStep = appState.practiceEngine.currentStep
             ?? (isLessonPractice ? appState.currentSequenceForDisplay.steps.first : nil)
 
-        let targetNotes: Set<Int> = isLessonPractice ? (activeStep?.expectedMidiNotes ?? []) : []
+        let split: (player: Set<Int>, auto: Set<Int>) = {
+            guard isLessonPractice, let step = activeStep else { return ([], []) }
+            let mode = appState.isPracticeRunning ? appState.practiceEngine.handPracticeMode : appState.handPracticeMode
+            return step.splitNotes(for: mode)
+        }()
+        let targetNotes = split.player
+        let autoNotes = split.auto
+        let scaleNotes = appState.inKeyHighlightNotes
         let fingerHints: [Int: Int] = isLessonPractice ? (activeStep?.fingeringHint ?? [:]) : [:]
         let rootNotes: Set<Int> = {
-            if let step = activeStep, isLessonPractice, step.expectedMidiNotes.count >= 3,
-               let lowest = step.expectedMidiNotes.min() {
+            if isLessonPractice, targetNotes.count >= 3, let lowest = targetNotes.min() {
                 return [lowest]
             }
             return []
@@ -112,6 +118,8 @@ public struct KeyboardHelperRootView: View {
             range: settings.keyboardRange,
             activeNotes: appState.activeMidiNotes.union(appState.examplePlayer.activePreviewNotes),
             targetNotes: targetNotes,
+            autoNotes: autoNotes,
+            scaleNotes: scaleNotes,
             rootNotes: rootNotes,
             fingerHints: fingerHints,
             preferFlats: settings.preferFlats,

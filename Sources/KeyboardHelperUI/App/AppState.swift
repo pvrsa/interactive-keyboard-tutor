@@ -48,6 +48,12 @@ public final class AppState {
     public private(set) var bpm: Int
     public private(set) var timeSignature: TimeSignature
     public var speedLadderEnabled: Bool = false
+    public var handPracticeMode: HandPracticeMode = .bothHands
+    public var isLoopEnabled: Bool = false
+    public var loopBarStart: Int = 1
+    public var loopBarEnd: Int = 1
+    public var freePlayKeyRoot: PitchClass? = nil
+    public var freePlayScaleType: ScaleType = .major
     public private(set) var customDrillSequence: DrillSequence?
     private var cachedPreviewSequence: DrillSequence?
 
@@ -176,6 +182,17 @@ public final class AppState {
            practiceEngine.state != .idle {
             return active
         }
+        let base = currentBaseSequence
+        if isLoopEnabled && base.barCount >= 2 {
+            let safeStart = min(max(1, loopBarStart), base.barCount)
+            let safeEnd = min(max(safeStart, loopBarEnd), base.barCount)
+            return base.sliced(bars: safeStart...safeEnd)
+        }
+        return base
+    }
+
+    /// Full un-sliced sequence for the current exercise (or active weak-spot drill).
+    public var currentBaseSequence: DrillSequence {
         if let customDrillSequence {
             return customDrillSequence
         }
@@ -185,6 +202,25 @@ public final class AppState {
             return cached
         }
         return DrillGenerator.generate(lessonId: currentLesson.id, exercise: currentExercise)
+    }
+
+    /// Roman numeral for the currently detected Free Play chord when a key is locked.
+    public var detectedRomanNumeral: String? {
+        guard let root = freePlayKeyRoot, let detected = detectedChord else { return nil }
+        return ChordDetector.romanNumeral(
+            for: detected.symbol,
+            inKey: root,
+            scaleType: freePlayScaleType,
+            preferFlats: userProgress.settings.preferFlats
+        )
+    }
+
+    /// In-key MIDI notes softly tinted on the keyboard when Free Play "Lock to Key" is active.
+    public var inKeyHighlightNotes: Set<Int> {
+        guard selectedDestination == .freePlay, let root = freePlayKeyRoot else { return [] }
+        let pcs = Set(Scale(root: root, type: freePlayScaleType).pitchClasses)
+        let range = userProgress.settings.keyboardRange.midiRange
+        return Set(range.filter { pcs.contains(PitchClass(midiNote: $0)) })
     }
 
     public var isPracticeRunning: Bool {
@@ -239,6 +275,7 @@ public final class AppState {
         self.customDrillSequence = nil
         let spec = exercises[clamped]
         self.cachedPreviewSequence = DrillGenerator.generate(lessonId: currentLesson.id, exercise: spec)
+        resetLoopAndHandMode(for: self.cachedPreviewSequence)
         bpm = Self.clampBpm(spec.recommendedStartBpm)
         timeSignature = spec.timeSignature
     }
@@ -251,29 +288,30 @@ public final class AppState {
         silenceAllNotes()
         recordedResultCount = 0
 
-        if let custom = customDrillSequence {
-            practiceEngine.start(
-                sequences: [custom],
-                bpm: bpm,
-                mode: practiceMode,
-                settings: userProgress.settings,
-                passThreshold: currentLesson.passThreshold,
-                speedLadder: speedLadderEnabled,
-                autoContinueSpeedLadder: false,
-                startHostTime: startHostTime
-            )
+        let baseSeq = currentBaseSequence
+        let effectiveSeq: DrillSequence
+        if isLoopEnabled && baseSeq.barCount >= 2 {
+            let safeStart = min(max(1, loopBarStart), baseSeq.barCount)
+            let safeEnd = min(max(safeStart, loopBarEnd), baseSeq.barCount)
+            effectiveSeq = baseSeq.sliced(bars: safeStart...safeEnd)
         } else {
-            practiceEngine.start(
-                lesson: currentLesson,
-                exercise: currentExercise,
-                bpm: bpm,
-                mode: practiceMode,
-                settings: userProgress.settings,
-                speedLadder: speedLadderEnabled,
-                autoContinueSpeedLadder: false,
-                startHostTime: startHostTime
-            )
+            effectiveSeq = baseSeq
         }
+
+        let effectiveHandMode: HandPracticeMode = effectiveSeq.hasTwoHands ? handPracticeMode : .bothHands
+
+        practiceEngine.start(
+            sequences: [effectiveSeq],
+            bpm: bpm,
+            mode: practiceMode,
+            settings: userProgress.settings,
+            passThreshold: currentLesson.passThreshold,
+            speedLadder: speedLadderEnabled,
+            autoContinueSpeedLadder: false,
+            handMode: effectiveHandMode,
+            loopEnabled: isLoopEnabled && baseSeq.barCount >= 2,
+            startHostTime: startHostTime
+        )
     }
 
     public func stopPractice() {
@@ -599,12 +637,22 @@ public final class AppState {
 
         if !exercises.isEmpty {
             let spec = exercises[clampedIndex]
-            cachedPreviewSequence = DrillGenerator.generate(lessonId: lessonId, exercise: spec)
+            let generated = DrillGenerator.generate(lessonId: lessonId, exercise: spec)
+            cachedPreviewSequence = generated
+            resetLoopAndHandMode(for: generated)
             bpm = Self.clampBpm(spec.recommendedStartBpm)
             timeSignature = spec.timeSignature
         } else {
             cachedPreviewSequence = nil
+            resetLoopAndHandMode(for: nil)
         }
+    }
+
+    private func resetLoopAndHandMode(for sequence: DrillSequence?) {
+        handPracticeMode = .bothHands
+        isLoopEnabled = false
+        loopBarStart = 1
+        loopBarEnd = max(1, sequence?.barCount ?? 1)
     }
 
     private func emitMockMIDI(note: Int, velocity: UInt8?, hostTime: UInt64 = HostClock.nowHostTime()) {

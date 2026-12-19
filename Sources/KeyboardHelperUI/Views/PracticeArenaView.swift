@@ -22,6 +22,10 @@ public struct PracticeArenaView: View {
             VStack(alignment: .leading, spacing: 14) {
                 controlHeader(sequence: sequence, engine: engine)
 
+                if appState.currentBaseSequence.hasTwoHands || appState.currentBaseSequence.barCount >= 2 {
+                    practiceOptionsRow(baseSequence: appState.currentBaseSequence)
+                }
+
                 if lesson.isAttackTimingNotice {
                     attackTimingNoticeBanner
                 }
@@ -106,6 +110,83 @@ public struct PracticeArenaView: View {
                 .buttonStyle(.borderedProminent)
             }
         }
+    }
+
+    // MARK: - Hand-Split & Bar-Loop Options (Shown Only When Applicable)
+
+    private func practiceOptionsRow(baseSequence: DrillSequence) -> some View {
+        HStack(spacing: 14) {
+            if baseSequence.hasTwoHands {
+                HStack(spacing: 6) {
+                    Text("Hands:")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Picker("Hands", selection: $appState.handPracticeMode) {
+                        ForEach(HandPracticeMode.allCases, id: \.self) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 260)
+                    .disabled(appState.isPracticeRunning)
+                }
+            }
+
+            if baseSequence.barCount >= 2 {
+                HStack(spacing: 6) {
+                    Toggle(isOn: $appState.isLoopEnabled) {
+                        Label("Loop Bars", systemImage: "repeat")
+                            .font(.caption.weight(.medium))
+                    }
+                    .toggleStyle(.checkbox)
+                    .disabled(appState.isPracticeRunning)
+
+                    if appState.isLoopEnabled {
+                        Stepper(
+                            "From \(appState.loopBarStart)",
+                            value: Binding(
+                                get: { appState.loopBarStart },
+                                set: { newVal in
+                                    let clamped = min(max(1, newVal), baseSequence.barCount)
+                                    appState.loopBarStart = clamped
+                                    if appState.loopBarEnd < clamped {
+                                        appState.loopBarEnd = clamped
+                                    }
+                                }
+                            ),
+                            in: 1...baseSequence.barCount
+                        )
+                        .font(.caption.monospacedDigit())
+                        .fixedSize()
+                        .disabled(appState.isPracticeRunning)
+
+                        Stepper(
+                            "To \(appState.loopBarEnd)",
+                            value: Binding(
+                                get: { appState.loopBarEnd },
+                                set: { newVal in
+                                    let clamped = min(max(appState.loopBarStart, newVal), baseSequence.barCount)
+                                    appState.loopBarEnd = clamped
+                                }
+                            ),
+                            in: appState.loopBarStart...baseSequence.barCount
+                        )
+                        .font(.caption.monospacedDigit())
+                        .fixedSize()
+                        .disabled(appState.isPracticeRunning)
+                    } else {
+                        Text("(1–\(baseSequence.barCount))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
     }
 
     // MARK: - Notices & Count-In

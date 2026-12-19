@@ -285,6 +285,72 @@ public enum ChordDetector: Sendable {
         }
     }
 
+    /// Returns a Roman-numeral label for `symbol` relative to `keyRoot` and `scaleType`
+    /// (e.g. `"I"`, `"ii"`, `"V7"`, `"vi"`, `"iv"`, `"bVII"`, `"I/E"`).
+    public static func romanNumeral(
+        for symbol: ChordSymbol,
+        inKey keyRoot: PitchClass,
+        scaleType: ScaleType = .major,
+        preferFlats: Bool = false
+    ) -> String? {
+        let interval = (symbol.root.rawValue - keyRoot.rawValue + 12) % 12
+        let isMinorFamily: Bool
+        switch symbol.quality {
+        case .minor, .minor7, .shellMinor7, .diminished, .halfDiminished7, .diminished7:
+            isMinorFamily = true
+        default:
+            isMinorFamily = false
+        }
+
+        let base: String
+        if scaleType == .naturalMinor {
+            switch interval {
+            case 0: base = isMinorFamily ? "i" : "I"
+            case 2: base = "ii°"
+            case 3: base = isMinorFamily ? "iii" : "III"
+            case 5: base = isMinorFamily ? "iv" : "IV"
+            case 7: base = isMinorFamily ? "v" : "V"
+            case 8: base = isMinorFamily ? "vi" : "VI"
+            case 10: base = isMinorFamily ? "vii" : "VII"
+            case 11: base = isMinorFamily ? "vii°" : "VII"
+            default: return nil
+            }
+        } else {
+            switch interval {
+            case 0: base = isMinorFamily ? "i" : "I"
+            case 2: base = isMinorFamily ? "ii" : "II"
+            case 3: base = isMinorFamily ? "biii" : "bIII"
+            case 4: base = isMinorFamily ? "iii" : "III"
+            case 5: base = isMinorFamily ? "iv" : "IV"
+            case 7: base = isMinorFamily ? "v" : "V"
+            case 8: base = isMinorFamily ? "bvi" : "bVI"
+            case 9: base = isMinorFamily ? "vi" : "VI"
+            case 10: base = isMinorFamily ? "bvii" : "bVII"
+            case 11: base = isMinorFamily ? "vii°" : "VII"
+            default: return nil
+            }
+        }
+
+        let extSuffix: String
+        switch symbol.quality {
+        case .major7, .shellMajor7: extSuffix = "maj7"
+        case .minor7, .shellMinor7, .dominant7, .shellDominant7: extSuffix = "7"
+        case .halfDiminished7: extSuffix = "ø7"
+        case .diminished7: extSuffix = "°7"
+        case .diminished: extSuffix = base.hasSuffix("°") ? "" : "°"
+        case .augmented: extSuffix = "+"
+        case .sus2: extSuffix = "sus2"
+        case .sus4: extSuffix = "sus4"
+        default: extSuffix = ""
+        }
+
+        let result = "\(base)\(extSuffix)"
+        if let bass = symbol.bass, bass != symbol.root {
+            return "\(result)/\(bass.displayName(preferFlats: preferFlats))"
+        }
+        return result
+    }
+
     private static func qualityPriority(_ quality: ChordQuality) -> Int {
         switch quality {
         case .major: return 14

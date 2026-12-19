@@ -45,6 +45,38 @@ public struct FreePlayView: View {
 
             Spacer()
 
+            Menu {
+                Button("Off") {
+                    appState.freePlayKeyRoot = nil
+                }
+                Divider()
+                Section("Major Keys") {
+                    ForEach([PitchClass.c, .g, .d, .a, .e, .f, .aSharp, .dSharp], id: \.self) { root in
+                        Button("\(root.displayName(preferFlats: preferFlats)) Major") {
+                            appState.freePlayKeyRoot = root
+                            appState.freePlayScaleType = .major
+                        }
+                    }
+                }
+                Section("Minor Keys") {
+                    ForEach([PitchClass.a, .e, .d, .g, .c, .fSharp], id: \.self) { root in
+                        Button("\(root.displayName(preferFlats: preferFlats)) Minor") {
+                            appState.freePlayKeyRoot = root
+                            appState.freePlayScaleType = .naturalMinor
+                        }
+                    }
+                }
+            } label: {
+                let keyLabel: String = {
+                    guard let root = appState.freePlayKeyRoot else { return "Key: Off" }
+                    let modeSuffix = appState.freePlayScaleType == .naturalMinor ? "m" : ""
+                    return "Key: \(root.displayName(preferFlats: preferFlats))\(modeSuffix)"
+                }()
+                Label(keyLabel, systemImage: "music.note")
+            }
+            .controlSize(.small)
+            .fixedSize()
+
             Toggle(
                 "Prefer Flats",
                 isOn: Binding(
@@ -80,6 +112,15 @@ public struct FreePlayView: View {
                     Text(detected.symbol.quality.displayName)
                         .font(.title3.weight(.medium))
                         .foregroundStyle(.secondary)
+
+                    if let roman = appState.detectedRomanNumeral {
+                        Text(roman)
+                            .font(.subheadline.bold().monospacedDigit())
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.teal.opacity(0.18)))
+                            .foregroundStyle(.teal)
+                    }
 
                     if detected.isShellVoicing {
                         Text("Shell Voicing (3-7)")

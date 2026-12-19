@@ -88,4 +88,17 @@ struct ChordDetectorTests {
         #expect(ChordDetector.detectInterval(from: [60, 67]) == "Perfect 5th")
         #expect(ChordDetector.detectInterval(from: [60, 72]) == "Octave")
     }
+
+    @Test("Computes Roman numerals in major, minor, borrowed, and slash chords")
+    func romanNumerals() {
+        #expect(ChordDetector.romanNumeral(for: ChordSymbol(root: .c, quality: .major), inKey: .c, scaleType: .major) == "I")
+        #expect(ChordDetector.romanNumeral(for: ChordSymbol(root: .f, quality: .major), inKey: .c, scaleType: .major) == "IV")
+        #expect(ChordDetector.romanNumeral(for: ChordSymbol(root: .g, quality: .dominant7), inKey: .c, scaleType: .major) == "V7")
+        #expect(ChordDetector.romanNumeral(for: ChordSymbol(root: .a, quality: .minor), inKey: .c, scaleType: .major) == "vi")
+        #expect(ChordDetector.romanNumeral(for: ChordSymbol(root: .f, quality: .minor), inKey: .c, scaleType: .major) == "iv")
+        #expect(ChordDetector.romanNumeral(for: ChordSymbol(root: .aSharp, quality: .major), inKey: .c, scaleType: .major) == "bVII")
+        #expect(ChordDetector.romanNumeral(for: ChordSymbol(root: .c, quality: .major, bass: .e), inKey: .c, scaleType: .major) == "I/E")
+        #expect(ChordDetector.romanNumeral(for: ChordSymbol(root: .a, quality: .minor), inKey: .a, scaleType: .naturalMinor) == "i")
+        #expect(ChordDetector.romanNumeral(for: ChordSymbol(root: .f, quality: .major), inKey: .a, scaleType: .naturalMinor) == "VI")
+    }
 }

@@ -223,4 +223,105 @@ struct PracticeEngineTests {
         #expect(engine.lastResult?.stepResults.first?.rating == .miss)
         #expect(engine.lastResult?.passed == false)
     }
+
+    @Test("Hands-split mode grades only practiced hand and auto-advances accompaniment-only steps")
+    func handsSplitPlayAlong() {
+        let engine = PracticeEngine()
+        let step0 = DrillStep(
+            index: 0,
+            beatOffset: 0.0,
+            durationBeats: 1.0,
+            expectedSpelledPitches: [SpelledPitch(letter: .c, octave: 3), SpelledPitch(letter: .e, octave: 4)],
+            expectedMidiNotes: [48, 64],
+            expectedPitchClasses: [.c, .e],
+            leftHandNotes: [48],
+            rightHandNotes: [64],
+            matchingMode: .exactMidi,
+            label: "C • E4"
+        )
+        let step1 = DrillStep(
+            index: 1,
+            beatOffset: 1.0,
+            durationBeats: 1.0,
+            expectedSpelledPitches: [SpelledPitch(letter: .g, octave: 3)],
+            expectedMidiNotes: [55],
+            expectedPitchClasses: [.g],
+            leftHandNotes: [55],
+            rightHandNotes: [],
+            matchingMode: .exactMidi,
+            label: "LH G3"
+        )
+        let seq = DrillSequence(
+            lessonId: "m6-l1",
+            exerciseId: "ex-split",
+            title: "Split Test",
+            steps: [step0, step1],
+            totalBeats: 2.0,
+            timeSignature: .fourFour,
+            recommendedStartBpm: 60,
+            targetBpm: 60
+        )
+
+        var settings = AppSettings()
+        settings.countInBars = 0
+        let startHost = HostClock.secondsToHostTicks(300.0)
+        engine.start(
+            sequences: [seq],
+            bpm: 60,
+            mode: .exam,
+            settings: settings,
+            handMode: .rightWithAutoLH,
+            startHostTime: startHost
+        )
+
+        // Playing only RH E4 (64) satisfies step 0!
+        engine.processMIDIEvent(MIDIEvent(kind: .noteOn(note: 64, velocity: 90), hostTime: startHost))
+        #expect(engine.stepResults.count == 1)
+        #expect(engine.stepResults[0].passed == true)
+
+        // At beat 1, auto-only LH step 1 auto-plays and finishes cleanly without requiring user keypress.
+        engine.tick(atHostTime: startHost &+ HostClock.secondsToHostTicks(1.05))
+        #expect(engine.state == .completed)
+    }
+
+    @Test("Bar loop restarts sequence cleanly when loopEnabled is true")
+    func barLoopRestartsSequence() {
+        let engine = PracticeEngine()
+        let step0 = DrillStep(
+            index: 0,
+            beatOffset: 0.0,
+            durationBeats: 1.0,
+            expectedSpelledPitches: [SpelledPitch(letter: .c, octave: 4)],
+            expectedMidiNotes: [60],
+            expectedPitchClasses: [.c],
+            matchingMode: .exactMidi,
+            label: "C4"
+        )
+        let seq = DrillSequence(
+            lessonId: "m7-l1",
+            exerciseId: "ex-loop",
+            title: "Loop Test",
+            steps: [step0],
+            totalBeats: 1.0,
+            timeSignature: .fourFour,
+            recommendedStartBpm: 60,
+            targetBpm: 60
+        )
+
+        var settings = AppSettings()
+        settings.countInBars = 0
+        let startHost = HostClock.secondsToHostTicks(400.0)
+        engine.start(
+            sequences: [seq],
+            bpm: 60,
+            mode: .warmup,
+            settings: settings,
+            loopEnabled: true,
+            startHostTime: startHost
+        )
+        engine.processMIDIEvent(MIDIEvent(kind: .noteOn(note: 60, velocity: 90), hostTime: startHost))
+        #expect(engine.completedResults.count == 1)
+        #expect(engine.state == .active)
+        #expect(engine.currentStepIndex == 0)
+    }
 }

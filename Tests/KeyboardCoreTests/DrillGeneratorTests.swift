@@ -133,4 +133,20 @@ struct DrillGeneratorTests {
         #expect(weakDrill?.steps[0].expectedMidiNotes == base.steps[3].expectedMidiNotes)
         #expect(weakDrill?.steps[0].beatOffset == 0.0)
     }
+
+    @Test("Two-hand drills populate LH/RH splits and sliced(bars:) rebases beat offsets cleanly")
+    func handSplitAndBarSlicing() {
+        let songLesson = CurriculumCatalog.lesson(id: "m7-l1")!
+        let seq = DrillGenerator.generate(lessonId: songLesson.id, exercise: songLesson.exercises[0])
+        #expect(seq.hasTwoHands == true)
+        #expect(seq.barCount == 8)
+        #expect(seq.steps[0].leftHandNotes == [48, 55])
+        #expect(seq.steps[0].rightHandNotes == [64])
+
+        let sliced = seq.sliced(bars: 2...3)
+        #expect(sliced.barCount == 2)
+        #expect(sliced.steps.first?.beatOffset == 0.0)
+        #expect(sliced.steps.first?.index == 0)
+        #expect(sliced.steps.allSatisfy { $0.beatOffset >= 0.0 && $0.beatOffset < 8.0 })
+    }
 }

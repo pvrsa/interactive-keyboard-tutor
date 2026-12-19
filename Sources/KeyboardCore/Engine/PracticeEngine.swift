@@ -29,6 +29,8 @@ public final class PracticeEngine {
     public private(set) var activeNotes: Set<Int> = []
     public private(set) var currentBeatSnapshot: BeatSnapshot?
     public private(set) var speedLadderEnabled: Bool = false
+    public private(set) var handPracticeMode: HandPracticeMode = .bothHands
+    public private(set) var loopEnabled: Bool = false
 
     // MARK: - Private Runtime State
 
@@ -39,6 +41,8 @@ public final class PracticeEngine {
     private var autoContinueSpeedLadder: Bool = false
     private var clock: MetronomeClock?
     private var pendingAttacks: [AttackSample] = []
+    private var autoPlayedStepIndices: Set<Int> = []
+    private var activeAutoNotes: Set<Int> = []
     private var tickerTask: Task<Void, Never>?
 
     public init(audioEngine: (any AudioEngineControlling)? = nil) {
@@ -67,6 +71,8 @@ public final class PracticeEngine {
         settings: AppSettings = AppSettings(),
         speedLadder: Bool = false,
         autoContinueSpeedLadder: Bool = false,
+        handMode: HandPracticeMode = .bothHands,
+        loopEnabled: Bool = false,
         startHostTime: UInt64? = nil
     ) {
         let sequence = DrillGenerator.generate(lessonId: lesson.id, exercise: exercise)
@@ -78,6 +84,8 @@ public final class PracticeEngine {
             passThreshold: lesson.passThreshold,
             speedLadder: speedLadder,
             autoContinueSpeedLadder: autoContinueSpeedLadder,
+            handMode: handMode,
+            loopEnabled: loopEnabled,
             startHostTime: startHostTime
         )
     }
@@ -91,6 +99,8 @@ public final class PracticeEngine {
         settings: AppSettings = AppSettings(),
         speedLadder: Bool = false,
         autoContinueSpeedLadder: Bool = false,
+        handMode: HandPracticeMode = .bothHands,
+        loopEnabled: Bool = false,
         startHostTime: UInt64? = nil
     ) {
         let sequences = exercises.map { DrillGenerator.generate(lessonId: lesson.id, exercise: $0) }
@@ -103,6 +113,8 @@ public final class PracticeEngine {
             passThreshold: lesson.passThreshold,
             speedLadder: speedLadder,
             autoContinueSpeedLadder: autoContinueSpeedLadder,
+            handMode: handMode,
+            loopEnabled: loopEnabled,
             startHostTime: startHostTime
         )
     }
@@ -116,13 +128,17 @@ public final class PracticeEngine {
         passThreshold: Double = 85.0,
         speedLadder: Bool = false,
         autoContinueSpeedLadder: Bool = false,
+        handMode: HandPracticeMode = .bothHands,
+        loopEnabled: Bool = false,
         startHostTime: UInt64? = nil
     ) {
         stop(resetResults: true)
         guard let first = sequences.first, !first.steps.isEmpty else { return }
 
-        self.queue = sequences
-        self.totalExercisesCount = sequences.count
+        self.handPracticeMode = handMode
+        self.loopEnabled = loopEnabled
+        self.queue = sequences.map { Self.applyHandMode(handMode, to: $0) }
+        self.totalExercisesCount = self.queue.count
         self.currentExerciseIndex = 0
         self.mode = mode
         self.settings = settings
@@ -131,13 +147,15 @@ public final class PracticeEngine {
         self.autoContinueSpeedLadder = autoContinueSpeedLadder
         self.currentBpm = min(max(bpm ?? first.recommendedStartBpm, 20), 300)
 
-        beginSequence(first, startHostTime: startHostTime, scheduleTicker: startHostTime == nil)
+        beginSequence(self.queue[0], startHostTime: startHostTime, scheduleTicker: startHostTime == nil)
     }
 
     /// Stops playback, silences metronome/notes, and returns to `.idle`.
     public func stop(resetResults: Bool = false) {
         tickerTask?.cancel()
         tickerTask = nil
+        releaseAutoNotes(atHostTime: HostClock.nowHostTime())
+        autoPlayedStepIndices.removeAll()
         audioEngine?.stopMetronome()
         audioEngine?.allNotesOff()
         clock = nil
@@ -221,6 +239,28 @@ public final class PracticeEngine {
             let windows = TimingWindows(bpm: Double(currentBpm), durationBeats: step.durationBeats)
             let missDeadlineSeconds = expectedSeconds + (windows.missMs / 1000.0)
 
+            // Trigger auto-accompaniment notes for the automated hand once the step beat arrives.
+            if handPracticeMode != .bothHands,
+               !autoPlayedStepIndices.contains(step.index),
+               nowSeconds >= expectedSeconds - 0.015 {
+                let (_, autoNotes) = step.splitNotes(for: handPracticeMode)
+                if !autoNotes.isEmpty {
+                    triggerAutoNotes(autoNotes, atHostTime: now)
+                }
+                autoPlayedStepIndices.insert(step.index)
+
+                // If this step has no notes for the practiced hand, advance cleanly without scoring a miss.
+                if step.expectedMidiNotes.isEmpty && !step.isRest {
+                    pendingAttacks.removeAll()
+                    currentStepIndex += 1
+                    if currentStepIndex >= sequence.steps.count {
+                        finishCurrentSequence(sequence)
+                        return
+                    }
+                    continue
+                }
+            }
+
             // Finalize a pending partial chord once its grouping window expires.
             if let firstPending = pendingAttacks.first {
                 let firstCalibrated = firstPending.timestampSeconds - calibrationSeconds
@@ -255,6 +295,8 @@ public final class PracticeEngine {
         currentStepIndex = 0
         stepResults = []
         pendingAttacks.removeAll()
+        releaseAutoNotes(atHostTime: HostClock.nowHostTime())
+        autoPlayedStepIndices.removeAll()
 
         let resolvedStart = startHostTime ?? MetronomeClock.scheduledStartHostTime()
         let countInBars = max(0, min(settings.countInBars, 2))
@@ -389,6 +431,13 @@ public final class PracticeEngine {
             return
         }
 
+        // Handle A-B bar loop playback until stopped.
+        if loopEnabled && !speedLadderEnabled {
+            let nextStart = MetronomeClock.scheduledStartHostTime()
+            beginSequence(sequence, startHostTime: nextStart, scheduleTicker: tickerTask != nil)
+            return
+        }
+
         // Handle Speed Ladder (+5 BPM per clean rep up to targetBpm).
         if speedLadderEnabled &&
             sessionResult.overallScore >= passThreshold &&
@@ -463,5 +512,67 @@ public final class PracticeEngine {
         }
 
         return candidate
+    }
+
+    // MARK: - Hand-Split Play-Along Helpers
+
+    private func triggerAutoNotes(_ notes: Set<Int>, atHostTime hostTime: UInt64) {
+        releaseAutoNotes(atHostTime: hostTime)
+        guard let audioEngine else { return }
+        for note in notes.sorted() {
+            audioEngine.handleRealtimeEvent(
+                MIDIEvent(kind: .noteOn(note: note, velocity: 72), channel: 1, hostTime: hostTime)
+            )
+            activeAutoNotes.insert(note)
+        }
+    }
+
+    private func releaseAutoNotes(atHostTime hostTime: UInt64) {
+        guard !activeAutoNotes.isEmpty else { return }
+        if let audioEngine {
+            for note in activeAutoNotes.sorted() {
+                audioEngine.handleRealtimeEvent(
+                    MIDIEvent(kind: .noteOff(note: note), channel: 1, hostTime: hostTime)
+                )
+            }
+        }
+        activeAutoNotes.removeAll()
+    }
+
+    public static func applyHandMode(_ mode: HandPracticeMode, to sequence: DrillSequence) -> DrillSequence {
+        guard mode != .bothHands, sequence.hasTwoHands else { return sequence }
+        let mappedSteps = sequence.steps.map { step -> DrillStep in
+            let (player, _) = step.splitNotes(for: mode)
+            let playerPitches = step.expectedSpelledPitches.filter { player.contains($0.midiNote) }
+            let playerPCs = Set(player.map { PitchClass(midiNote: $0) })
+            return DrillStep(
+                id: step.id,
+                index: step.index,
+                beatOffset: step.beatOffset,
+                durationBeats: step.durationBeats,
+                expectedSpelledPitches: playerPitches,
+                expectedMidiNotes: player,
+                expectedPitchClasses: playerPCs,
+                leftHandNotes: step.leftHandNotes,
+                rightHandNotes: step.rightHandNotes,
+                requiredBass: mode == .rightWithAutoLH ? nil : step.requiredBass,
+                matchingMode: step.matchingMode,
+                label: step.label,
+                sublabel: step.sublabel,
+                fingeringHint: step.fingeringHint.filter { player.contains($0.key) },
+                staffPrompt: step.staffPrompt,
+                isRest: step.isRest
+            )
+        }
+        return DrillSequence(
+            lessonId: sequence.lessonId,
+            exerciseId: sequence.exerciseId,
+            title: sequence.title,
+            steps: mappedSteps,
+            totalBeats: sequence.totalBeats,
+            timeSignature: sequence.timeSignature,
+            recommendedStartBpm: sequence.recommendedStartBpm,
+            targetBpm: sequence.targetBpm
+        )
     }
 }

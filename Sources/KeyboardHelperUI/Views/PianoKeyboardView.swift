@@ -8,6 +8,8 @@ public struct PianoKeyboardView: View {
     public let midiRange: ClosedRange<Int>
     public let activeNotes: Set<Int>
     public let targetNotes: Set<Int>
+    public let autoNotes: Set<Int>
+    public let scaleNotes: Set<Int>
     public let rootNotes: Set<Int>
     public let noteLabels: [Int: String]
     public let preferFlats: Bool
@@ -22,6 +24,8 @@ public struct PianoKeyboardView: View {
         range: KeyboardRange = .defaultRange,
         activeNotes: Set<Int> = [],
         targetNotes: Set<Int> = [],
+        autoNotes: Set<Int> = [],
+        scaleNotes: Set<Int> = [],
         rootNotes: Set<Int> = [],
         fingerHints: [Int: Int] = [:],
         noteLabels: [Int: String] = [:],
@@ -34,6 +38,8 @@ public struct PianoKeyboardView: View {
         self.midiRange = range.midiRange
         self.activeNotes = activeNotes
         self.targetNotes = targetNotes
+        self.autoNotes = autoNotes
+        self.scaleNotes = scaleNotes
         self.rootNotes = rootNotes
         var merged = noteLabels
         for (midi, finger) in fingerHints where merged[midi] == nil {
@@ -51,6 +57,8 @@ public struct PianoKeyboardView: View {
         midiRange: ClosedRange<Int>,
         activeNotes: Set<Int> = [],
         targetNotes: Set<Int> = [],
+        autoNotes: Set<Int> = [],
+        scaleNotes: Set<Int> = [],
         rootNotes: Set<Int> = [],
         noteLabels: [Int: String] = [:],
         preferFlats: Bool = false,
@@ -62,6 +70,8 @@ public struct PianoKeyboardView: View {
         self.midiRange = midiRange
         self.activeNotes = activeNotes
         self.targetNotes = targetNotes
+        self.autoNotes = autoNotes
+        self.scaleNotes = scaleNotes
         self.rootNotes = rootNotes
         self.noteLabels = noteLabels
         self.preferFlats = preferFlats
@@ -124,6 +134,8 @@ public struct PianoKeyboardView: View {
         for key in layout.whiteKeys {
             let isPressed = activeNotes.contains(key.midi)
             let isTarget = targetNotes.contains(key.midi)
+            let isAuto = autoNotes.contains(key.midi)
+            let isInScale = scaleNotes.contains(key.midi)
             let isRoot = rootNotes.contains(key.midi)
 
             let fillColor: Color
@@ -133,6 +145,10 @@ public struct PianoKeyboardView: View {
                 fillColor = Color.accentColor.opacity(0.55)
             } else if isTarget {
                 fillColor = Color.orange.opacity(0.32)
+            } else if isAuto {
+                fillColor = Color.cyan.opacity(0.24)
+            } else if isInScale {
+                fillColor = Color.teal.opacity(0.14)
             } else {
                 fillColor = Color(white: 0.98)
             }
@@ -195,6 +211,8 @@ public struct PianoKeyboardView: View {
         for key in layout.blackKeys {
             let isPressed = activeNotes.contains(key.midi)
             let isTarget = targetNotes.contains(key.midi)
+            let isAuto = autoNotes.contains(key.midi)
+            let isInScale = scaleNotes.contains(key.midi)
             let isRoot = rootNotes.contains(key.midi)
 
             let fillColor: Color
@@ -204,6 +222,10 @@ public struct PianoKeyboardView: View {
                 fillColor = Color.accentColor
             } else if isTarget {
                 fillColor = Color.orange
+            } else if isAuto {
+                fillColor = Color.cyan.opacity(0.82)
+            } else if isInScale {
+                fillColor = Color.teal.opacity(0.58)
             } else {
                 fillColor = Color(white: 0.14)
             }

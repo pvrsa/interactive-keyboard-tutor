@@ -429,6 +429,21 @@ public struct Module: Identifiable, Codable, Sendable, Hashable {
     }
 }
 
+/// Hand-split play-along mode for two-hand drills.
+public enum HandPracticeMode: String, CaseIterable, Codable, Sendable, Hashable {
+    case bothHands
+    case rightWithAutoLH
+    case leftWithAutoRH
+
+    public var displayName: String {
+        switch self {
+        case .bothHands: return "Both"
+        case .rightWithAutoLH: return "RH + Auto-LH"
+        case .leftWithAutoRH: return "LH + Auto-RH"
+        }
+    }
+}
+
 /// Single expected musical event (note, chord, interval, or rest) inside a generated `DrillSequence`.
 public struct DrillStep: Identifiable, Codable, Sendable, Hashable {
     public let id: UUID
@@ -438,6 +453,8 @@ public struct DrillStep: Identifiable, Codable, Sendable, Hashable {
     public let expectedSpelledPitches: [SpelledPitch]
     public let expectedMidiNotes: Set<Int>
     public let expectedPitchClasses: Set<PitchClass>
+    public let leftHandNotes: Set<Int>
+    public let rightHandNotes: Set<Int>
     public let requiredBass: PitchClass?
     public let matchingMode: MatchingMode
     public let label: String
@@ -454,6 +471,8 @@ public struct DrillStep: Identifiable, Codable, Sendable, Hashable {
         expectedSpelledPitches: [SpelledPitch],
         expectedMidiNotes: Set<Int>,
         expectedPitchClasses: Set<PitchClass>,
+        leftHandNotes: Set<Int> = [],
+        rightHandNotes: Set<Int> = [],
         requiredBass: PitchClass? = nil,
         matchingMode: MatchingMode,
         label: String,
@@ -469,6 +488,8 @@ public struct DrillStep: Identifiable, Codable, Sendable, Hashable {
         self.expectedSpelledPitches = expectedSpelledPitches
         self.expectedMidiNotes = expectedMidiNotes
         self.expectedPitchClasses = expectedPitchClasses
+        self.leftHandNotes = leftHandNotes
+        self.rightHandNotes = rightHandNotes
         self.requiredBass = requiredBass
         self.matchingMode = matchingMode
         self.label = label
@@ -476,6 +497,21 @@ public struct DrillStep: Identifiable, Codable, Sendable, Hashable {
         self.fingeringHint = fingeringHint
         self.staffPrompt = staffPrompt
         self.isRest = isRest
+    }
+
+    /// Returns the notes the player must strike and the notes played automatically by the synth for `mode`.
+    public func splitNotes(for mode: HandPracticeMode) -> (player: Set<Int>, auto: Set<Int>) {
+        guard !leftHandNotes.isEmpty || !rightHandNotes.isEmpty else {
+            return (expectedMidiNotes, [])
+        }
+        switch mode {
+        case .bothHands:
+            return (expectedMidiNotes, [])
+        case .rightWithAutoLH:
+            return (rightHandNotes, leftHandNotes)
+        case .leftWithAutoRH:
+            return (leftHandNotes, rightHandNotes)
+        }
     }
 }
 
@@ -508,5 +544,64 @@ public struct DrillSequence: Codable, Sendable, Hashable {
         self.timeSignature = timeSignature
         self.recommendedStartBpm = recommendedStartBpm
         self.targetBpm = targetBpm
+    }
+
+    /// True when the sequence contains both left-hand and right-hand notes (eligible for Hands-Split Play-Along).
+    public var hasTwoHands: Bool {
+        steps.contains { !$0.leftHandNotes.isEmpty } && steps.contains { !$0.rightHandNotes.isEmpty }
+    }
+
+    /// Number of 1-indexed bars spanned by this sequence.
+    public var barCount: Int {
+        let bpb = Double(max(1, timeSignature.beatsPerBar))
+        return max(1, Int(ceil((totalBeats - 1e-6) / bpb)))
+    }
+
+    /// Returns a sub-sequence restricted to the given 1-indexed bar range, rebased to beat `0.0`.
+    public func sliced(bars: ClosedRange<Int>) -> DrillSequence {
+        let maxBar = barCount
+        let clampedLow = min(max(1, bars.lowerBound), maxBar)
+        let clampedHigh = min(max(clampedLow, bars.upperBound), maxBar)
+        if clampedLow == 1 && clampedHigh == maxBar {
+            return self
+        }
+
+        let bpb = Double(max(1, timeSignature.beatsPerBar))
+        let startBeat = Double(clampedLow - 1) * bpb
+        let endBeat = Double(clampedHigh) * bpb
+
+        let filtered = steps.filter { $0.beatOffset >= startBeat - 1e-6 && $0.beatOffset < endBeat - 1e-6 }
+        guard !filtered.isEmpty else { return self }
+
+        let rebased = filtered.enumerated().map { idx, step in
+            DrillStep(
+                index: idx,
+                beatOffset: max(0.0, step.beatOffset - startBeat),
+                durationBeats: step.durationBeats,
+                expectedSpelledPitches: step.expectedSpelledPitches,
+                expectedMidiNotes: step.expectedMidiNotes,
+                expectedPitchClasses: step.expectedPitchClasses,
+                leftHandNotes: step.leftHandNotes,
+                rightHandNotes: step.rightHandNotes,
+                requiredBass: step.requiredBass,
+                matchingMode: step.matchingMode,
+                label: step.label,
+                sublabel: step.sublabel,
+                fingeringHint: step.fingeringHint,
+                staffPrompt: step.staffPrompt,
+                isRest: step.isRest
+            )
+        }
+        let newTotal = rebased.last.map { $0.beatOffset + $0.durationBeats } ?? 0.0
+        return DrillSequence(
+            lessonId: lessonId,
+            exerciseId: exerciseId,
+            title: clampedLow == clampedHigh ? "\(title) (Bar \(clampedLow))" : "\(title) (Bars \(clampedLow)–\(clampedHigh))",
+            steps: rebased,
+            totalBeats: newTotal,
+            timeSignature: timeSignature,
+            recommendedStartBpm: recommendedStartBpm,
+            targetBpm: targetBpm
+        )
     }
 }
